@@ -1,0 +1,297 @@
+import AppKit
+import Darwin
+import ServiceManagement
+
+protocol LoginService {
+  var status: SMAppService.Status { get }
+  func register() throws
+  func unregister() throws
+}
+
+extension SMAppService: LoginService {}
+
+final class DashboardPreferences {
+  static let hiddenKey = "launchHidden"
+  static let rememberZoomKey = "rememberZoom"
+  static let zoomDegreeKey = "zoomDegree"
+  static let retentionDaysKey = "retentionDays"
+
+  let defaults: UserDefaults
+
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    defaults.register(defaults: [
+      Self.hiddenKey: false,
+      Self.rememberZoomKey: false,
+      Self.zoomDegreeKey: 1.0,
+      Self.retentionDaysKey: 30,
+    ])
+  }
+
+  var launchHidden: Bool {
+    get { defaults.bool(forKey: Self.hiddenKey) }
+    set { defaults.set(newValue, forKey: Self.hiddenKey) }
+  }
+
+  var rememberZoom: Bool {
+    get { defaults.bool(forKey: Self.rememberZoomKey) }
+    set { defaults.set(newValue, forKey: Self.rememberZoomKey) }
+  }
+
+  var zoomDegree: Double {
+    get { max(1, min(100, defaults.double(forKey: Self.zoomDegreeKey))) }
+    set { defaults.set(max(1, min(100, newValue)), forKey: Self.zoomDegreeKey) }
+  }
+
+  var retentionDays: Int {
+    get { max(1, min(3650, defaults.integer(forKey: Self.retentionDaysKey))) }
+    set { defaults.set(max(1, min(3650, newValue)), forKey: Self.retentionDaysKey) }
+  }
+}
+
+@MainActor
+final class PreferencesController: NSObject {
+  private let preferences: DashboardPreferences
+  private let loginService: LoginService
+  private let archiveDirectory: URL
+  private var autoStart: NSSwitch!
+  private var hidden: NSSwitch!
+  private var remember: NSSwitch!
+  private var retention: NSStepper!
+  private var retentionValue: NSTextField!
+  private var archiveLabel: NSTextField!
+  private var errorLabel: NSTextField!
+  var window: NSWindow?
+  var onRememberZoomChanged: ((Bool, Double) -> Void)?
+  var errorMessage: String { errorLabel?.stringValue ?? "" }
+  var retentionSummary: String { archiveLabel?.stringValue ?? "" }
+
+  func showOperationError(_ message: String) {
+    if window == nil { buildWindow() }
+    errorLabel.stringValue = message
+  }
+
+  func setRetentionDays(_ days: Int, confirmDeletion: (HistoryRetentionResult) -> Bool) -> Bool {
+    let proposed = HistoryRetention.boundedDays(days)
+    do {
+      let previous = try HistoryRetention.policy(archiveDirectory)
+      let preview = try HistoryRetention.preview(directory: archiveDirectory, days: proposed)
+      if preview.count > 0 && !confirmDeletion(preview) { return false }
+      let policy = HistoryRetention.Policy(days: proposed, approved: preview, id: UUID())
+      try HistoryRetention.locked(archiveDirectory) {
+        guard try HistoryRetention.policy(archiveDirectory) == previous,
+          try HistoryRetention.preview(directory: archiveDirectory, days: proposed) == preview
+        else { throw POSIXError(.EAGAIN) }
+        let data = try JSONEncoder().encode(policy)
+        guard data.count <= 4194304 else { throw POSIXError(.EFBIG) }
+        try data.write(to: archiveDirectory.appendingPathComponent(HistoryRetention.config), options: .atomic)
+      }
+      preferences.retentionDays = proposed
+      refresh()
+      return true
+    } catch {
+      showOperationError("Архив изменился или недоступен. Повторите попытку.")
+      return false
+    }
+  }
+
+  static func shouldShowDashboard(loginLaunch: Bool, launchHidden: Bool) -> Bool {
+    !(loginLaunch && launchHidden)
+  }
+
+  init(
+    preferences: DashboardPreferences, loginService: LoginService = SMAppService.mainApp,
+    archiveDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("work/tools/battery-monitor/data", isDirectory: true)
+  ) {
+    self.preferences = preferences
+    self.loginService = loginService
+    self.archiveDirectory = archiveDirectory
+  }
+
+  func show() {
+    if window == nil { buildWindow() }
+    refresh()
+    NSApp.activate(ignoringOtherApps: true)
+    window?.makeKeyAndOrderFront(nil)
+  }
+
+  private func buildWindow() {
+    let win = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 570, height: 397),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    win.title = "Настройки Energy Dashboard"
+    win.isReleasedWhenClosed = false
+    win.appearance = NSAppearance(named: .darkAqua)
+    win.center()
+
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 6
+    stack.edgeInsets = NSEdgeInsets(top: 18, left: 28, bottom: 18, right: 28)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    win.contentView!.addSubview(stack)
+
+    let heading = NSTextField(labelWithString: "Основные")
+    heading.font = .systemFont(ofSize: 17, weight: .semibold)
+    stack.addArrangedSubview(heading)
+    stack.addArrangedSubview(label("Поведение приложения при входе и работа с графиками", secondary: true))
+
+    autoStart = toggle("Включить автозапуск", action: #selector(toggleAutoStart))
+    stack.addArrangedSubview(row(autoStart, detail: "Запускать Energy Dashboard после входа в macOS"))
+    hidden = toggle("При автозапуске не открывать окно", action: #selector(toggleHidden))
+    stack.addArrangedSubview(row(hidden, detail: "Оставлять приложение в строке меню до ручного открытия", indent: 14))
+    remember = toggle("Запоминать масштабирование", action: #selector(toggleRemember))
+    stack.addArrangedSubview(row(remember, detail: "Восстанавливать только степень масштаба, без позиции"))
+
+    let history = NSTextField(labelWithString: "История")
+    history.font = .systemFont(ofSize: 16, weight: .semibold)
+    stack.addArrangedSubview(history)
+    retentionValue = NSTextField(labelWithString: "30 дней")
+    retentionValue.alignment = .right
+    retentionValue.widthAnchor.constraint(equalToConstant: 70).isActive = true
+    retention = NSStepper()
+    retention.minValue = 1
+    retention.maxValue = 3650
+    retention.increment = 1
+    retention.valueWraps = false
+    retention.autorepeat = false
+    retention.target = self
+    retention.action = #selector(changeRetention)
+    let controls = NSStackView(views: [retentionValue, retention])
+    controls.orientation = .horizontal
+    controls.alignment = .centerY
+    let retentionRow = NSStackView(views: [label("Хранить историю"), NSView(), controls])
+    retentionRow.orientation = .horizontal
+    retentionRow.alignment = .centerY
+    retentionRow.widthAnchor.constraint(equalToConstant: 514).isActive = true
+    stack.addArrangedSubview(retentionRow)
+    archiveLabel = label("", secondary: true)
+    stack.addArrangedSubview(archiveLabel)
+    stack.addArrangedSubview(label("Оперативные данные за 24 часа в RAM в этот срок не входят.", secondary: true))
+
+    errorLabel = label("", secondary: true)
+    errorLabel.textColor = .systemRed
+    errorLabel.maximumNumberOfLines = 2
+    stack.addArrangedSubview(errorLabel)
+
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: win.contentView!.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: win.contentView!.trailingAnchor),
+      stack.topAnchor.constraint(equalTo: win.contentView!.topAnchor),
+      stack.bottomAnchor.constraint(equalTo: win.contentView!.bottomAnchor),
+    ])
+    window = win
+  }
+
+  private func label(_ text: String, secondary: Bool = false) -> NSTextField {
+    let field = NSTextField(wrappingLabelWithString: text)
+    if secondary { field.textColor = .secondaryLabelColor; field.font = .systemFont(ofSize: 12) }
+    return field
+  }
+
+  private func toggle(_ title: String, action: Selector) -> NSSwitch {
+    let control = NSSwitch()
+    control.target = self
+    control.action = action
+    control.toolTip = title
+    control.setAccessibilityLabel(title)
+    return control
+  }
+
+  private func row(_ control: NSSwitch, detail: String, indent: CGFloat = 0) -> NSView {
+    let copy = NSStackView(views: [label(control.toolTip ?? ""), label(detail, secondary: true)])
+    copy.orientation = .vertical
+    copy.alignment = .leading
+    copy.spacing = 2
+    let row = NSStackView(views: [copy, NSView(), control])
+    row.orientation = .horizontal
+    row.alignment = .centerY
+    row.spacing = 12
+    row.edgeInsets.left = indent
+    row.widthAnchor.constraint(equalToConstant: 514).isActive = true
+    row.heightAnchor.constraint(equalToConstant: 43).isActive = true
+    return row
+  }
+
+  func refresh() {
+    if let policy = try? HistoryRetention.policy(archiveDirectory) { preferences.retentionDays = policy.days }
+    let status = loginService.status
+    autoStart.state = status == .enabled || status == .requiresApproval ? .on : .off
+    hidden.isEnabled = autoStart.state == .on
+    hidden.state = hidden.isEnabled && preferences.launchHidden ? .on : .off
+    remember.state = preferences.rememberZoom ? .on : .off
+    retention.integerValue = preferences.retentionDays
+    retentionValue.stringValue = "\(preferences.retentionDays) дней"
+    refreshArchiveSummary()
+    switch status {
+    case .requiresApproval:
+      errorLabel.stringValue = "Автозапуск требует подтверждения в Системных настройках → Объекты входа."
+    case .notFound:
+      errorLabel.stringValue = ""
+    default:
+      errorLabel.stringValue = ""
+    }
+  }
+
+  @objc private func toggleAutoStart() {
+    setAutoStart(autoStart.state == .on)
+  }
+
+  func setAutoStart(_ enabled: Bool) {
+    var operationError: String?
+    do {
+      if enabled { try loginService.register() } else { try loginService.unregister() }
+      if !enabled { preferences.launchHidden = false }
+    } catch {
+      operationError = error.localizedDescription
+    }
+    refresh()
+    if let operationError { errorLabel.stringValue = operationError }
+  }
+
+  @objc private func toggleHidden() {
+    preferences.launchHidden = hidden.state == .on
+  }
+
+  @objc private func toggleRemember() {
+    preferences.rememberZoom = remember.state == .on
+    if !preferences.rememberZoom { preferences.zoomDegree = 1 }
+    onRememberZoomChanged?(preferences.rememberZoom, preferences.zoomDegree)
+  }
+
+  @objc private func changeRetention() {
+    let proposed = max(1, min(3650, retention.integerValue))
+    let accepted = setRetentionDays(proposed) { preview in
+      let alert = NSAlert()
+      alert.messageText = "Удалить старую историю?"
+      alert.informativeText = "Будут удалены \(preview.count) закрытые сессии (\(formatBytes(preview.bytes))). Действие необратимо."
+      alert.alertStyle = .warning
+      alert.addButton(withTitle: "Отмена")
+      alert.addButton(withTitle: "Удалить").hasDestructiveAction = true
+      return alert.runModal() == .alertSecondButtonReturn
+    }
+    guard accepted else {
+      retention.integerValue = preferences.retentionDays
+      retentionValue.stringValue = "\(preferences.retentionDays) дней"
+      return
+    }
+    retentionValue.stringValue = "\(preferences.retentionDays) дней"
+    refreshArchiveSummary()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 11) { [weak self] in
+      if self?.window?.isVisible == true { self?.refreshArchiveSummary() }
+    }
+  }
+
+  private func refreshArchiveSummary() {
+    guard let current = try? HistoryRetention.preview(directory: archiveDirectory, days: nil),
+      let old = try? HistoryRetention.preview(directory: archiveDirectory, days: preferences.retentionDays)
+    else { archiveLabel.stringValue = "Архив недоступен"; return }
+    archiveLabel.stringValue = "Сейчас: \(current.count) сессий · \(formatBytes(current.bytes))   Старше срока: \(old.count) · \(formatBytes(old.bytes))"
+  }
+
+  private func formatBytes(_ bytes: UInt64) -> String {
+    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary)
+  }
+}

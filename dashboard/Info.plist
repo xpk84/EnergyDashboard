@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>EnergyDashboard</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleName</key><string>Energy Dashboard</string>
+<key>CFBundleDisplayName</key><string>Energy Dashboard</string>
+<key>CFBundleIdentifier</key><string>ru.devxops.energy-dashboard</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>40</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
