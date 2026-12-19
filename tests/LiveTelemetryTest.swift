@@ -150,13 +150,15 @@ struct LiveTelemetryTests {
       "process model distinguishes PID reuse and contains no command, args, or path")
 
     let full = LiveTelemetryBuffer()
-    let fullProcesses = (0..<70).map { index in
-      LiveProcess(
+    let fullProcesses = (0..<70).map { (index: Int) -> LiveProcess in
+      let bytes: UInt64 = UInt64(70 - index) * 1_024
+      let name = "process-\(index)-" + String(repeating: "x", count: 24)
+      return LiveProcess(
         pid: Int32(index),
         startIdentity: 1,
-        displayName: "process-\(index)-" + String(repeating: "x", count: 24),
+        displayName: name,
         cpuPercent: Double(index),
-        residentBytes: UInt64(70 - index) * 1_024)
+        residentBytes: bytes)
     }
     for tick in 0..<LiveTelemetryBuffer.defaultCapacity {
       full.append(
