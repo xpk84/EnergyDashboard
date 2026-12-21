@@ -179,13 +179,18 @@ private func wireSample(
   wallTimeUnixMilliseconds: Int64? = nil,
   processCount: Int = 1
 ) -> TelemetryWireSequencedSample {
-  let processes = (0..<processCount).map { index in
-    TelemetryWireProcess(
-      pid: Int32(123 + index),
-      startIdentity: UInt64(456 + index),
+  var processes: [TelemetryWireProcess] = []
+  for index in 0..<processCount {
+    let pid = Int32(index) + 123
+    let startIdentity = UInt64(index) + 456
+    let cpuPercent = Double(index) + 12.5
+    let residentBytes = UInt64(index) + 987_654
+    processes.append(TelemetryWireProcess(
+      pid: pid,
+      startIdentity: startIdentity,
       displayName: name,
-      cpuPercent: 12.5 + Double(index),
-      residentBytes: 987_654 + UInt64(index))
+      cpuPercent: cpuPercent,
+      residentBytes: residentBytes))
   }
   let power = TelemetryWirePower(
     registryTimestamp: sequence >= 40 ? sequence - 40 : sequence,
