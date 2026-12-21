@@ -179,30 +179,34 @@ private func wireSample(
   wallTimeUnixMilliseconds: Int64? = nil,
   processCount: Int = 1
 ) -> TelemetryWireSequencedSample {
-  TelemetryWireSequencedSample(
+  let processes = (0..<processCount).map { index in
+    TelemetryWireProcess(
+      pid: Int32(123 + index),
+      startIdentity: UInt64(456 + index),
+      displayName: name,
+      cpuPercent: 12.5 + Double(index),
+      residentBytes: 987_654 + UInt64(index))
+  }
+  let power = TelemetryWirePower(
+    registryTimestamp: sequence >= 40 ? sequence - 40 : sequence,
+    watts: Double(sequence),
+    state: .fresh)
+  let temperatures = TelemetryWireTemperatures(
+    batteryC: 31, batteryMaxC: 32, cpuC: 61, cpuMaxC: 68)
+  let sample = TelemetryWireSample(
+    wallTimeUnixMilliseconds:
+      wallTimeUnixMilliseconds ?? Int64(1_800_000_000_000 + continuous),
+    continuousNanoseconds: continuous,
+    source: source,
+    power: power,
+    batteryPowerWatts: -2.5,
+    batteryCurrentMilliamps: -500,
+    gapBeforeNanoseconds: sequence == 41 ? 9 : 0,
+    temperatures: temperatures,
+    processes: processes)
+  return TelemetryWireSequencedSample(
     sequence: sequence,
-    sample: TelemetryWireSample(
-      wallTimeUnixMilliseconds:
-        wallTimeUnixMilliseconds ?? Int64(1_800_000_000_000 + continuous),
-      continuousNanoseconds: continuous,
-      source: source,
-      power: TelemetryWirePower(
-        registryTimestamp: sequence >= 40 ? sequence - 40 : sequence,
-        watts: Double(sequence),
-        state: .fresh),
-      batteryPowerWatts: -2.5,
-      batteryCurrentMilliamps: -500,
-      gapBeforeNanoseconds: sequence == 41 ? 9 : 0,
-      temperatures: TelemetryWireTemperatures(
-        batteryC: 31, batteryMaxC: 32, cpuC: 61, cpuMaxC: 68),
-      processes: (0..<processCount).map { index in
-        TelemetryWireProcess(
-          pid: Int32(123 + index),
-          startIdentity: UInt64(456 + index),
-          displayName: name,
-          cpuPercent: 12.5 + Double(index),
-          residentBytes: 987_654 + UInt64(index))
-      }))
+    sample: sample)
 }
 
 private func testAbsentSocketIsNoop() throws {
