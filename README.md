@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) · [Build & verification](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Privacy](SECURITY.md) · [MIT License](LICENSE)
 
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-252930) ![Apple Silicon and Intel](https://img.shields.io/badge/build-Universal_2-1364A3) ![Preview](https://img.shields.io/badge/0.4.0-preview-B7610C)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-252930) ![Apple Silicon and Intel](https://img.shields.io/badge/build-Universal_2-1364A3) ![Preview](https://img.shields.io/badge/0.6.0-preview-B7610C)
 
 **What was running when your MacBook started drawing more power?** Pick a point in the last 24 hours to see power, temperature and the busiest processes at that moment. CPU and resident memory show activity, not watts per process.
 
@@ -18,9 +18,11 @@ Screenshots use synthetic data. The interface is currently in Russian.
 
 For a **fresh macOS 14+ account** only. The standalone collector from earlier builds is not migrated. Do not replace an existing installation. This preview is ad-hoc signed, not notarized. Gatekeeper may block downloaded builds. Prefer a local build; do not disable system security.
 
-1. [Build the images](CONTRIBUTING.md). Choose `EnergyDashboard-0.4.0.dmg` for Universal 2, or a smaller `-arm64` or `-x86_64` image. Intel hardware and sensors still need validation.
+1. [Build the images](CONTRIBUTING.md). Choose `EnergyDashboard-0.6.0.dmg` for Universal 2, or a smaller `-arm64` or `-x86_64` image. Intel hardware and sensors still need validation.
 2. Open the image, drag **Energy Dashboard** to **Applications**, eject the image and launch the copy.
-3. Choose **Включить** to allow background monitoring, or **Отмена** to decline. Revisit **Фоновый мониторинг…** from the menu bar. macOS may require approval in System Settings → General → Login Items.
+3. Choose **Включить** to allow background monitoring, or **Отмена** to decline. Revisit **Фоновый мониторинг…** from the viewer's application menu. macOS may require approval in System Settings → General → Login Items.
+
+Closing the window exits the viewer. EnergyDashboardAgent owns the menu bar icon and can reopen the dashboard or its settings. Monitoring and opening the window at login are independent choices sharing one macOS login item. Monitoring alone starts without a window. This is not a crash restart service. Do not drag a new build over a running collector: retaining live history requires a coordinated RAM transfer, not included in the DMG.
 
 ### Reading the graphs
 

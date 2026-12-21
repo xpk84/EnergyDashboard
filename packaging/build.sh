@@ -60,31 +60,35 @@ printf '#include "%s/src/Sensors.h"\n#include "%s/src/ProcessSensors.h"\n' "$PWD
 xcrun swiftc -O -warnings-as-errors -target ${arch}-apple-macosx14.0 \
   -import-objc-header "$stage/AgentBridge.h" \
   src/BatteryMonitor.swift src/HistoryRetention.swift src/LiveTelemetry.swift src/ProcessSampler.swift src/LiveRuntime.swift \
-  shared/TelemetryWire.swift src/LiveSocket.swift -D DISTRIBUTION packaging/Storage.swift src/main.swift \
+  shared/TelemetryWire.swift src/LiveSocket.swift -D DISTRIBUTION packaging/{Storage,Startup}.swift src/main.swift \
   "$stage/Sensors.o" "$stage/ProcessSensors.o" -o "$stage/battery-monitor"
-  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macosx14.0" -warnings-as-errors shared/TelemetryWire.swift src/HistoryRetention.swift packaging/Storage.swift dashboard/{Feed,LiveFeed,ApplicationMemory,Preferences,Dashboard,main}.swift dashboard/Native/*.swift -o "$stage/EnergyDashboard"
+  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macosx14.0" -warnings-as-errors shared/TelemetryWire.swift src/HistoryRetention.swift packaging/{Storage,Startup}.swift dashboard/{Feed,LiveFeed,ApplicationMemory,Preferences,Dashboard,main}.swift dashboard/Native/*.swift -o "$stage/EnergyDashboard"
 done
 for flavor in arm64 x86_64 universal; do
   folder="$work/image-$flavor"
   app="$folder/Energy Dashboard.app"
   c="$app/Contents"
-  mkdir -p "$c/"{MacOS,Resources,Library/LaunchAgents}
-  cp dashboard/Info.plist "$c/"
-  cp "$work/AppIcon.icns" "$c/Resources/"
-  cp packaging/ru.devxops.energy-dashboard.agent.plist "$c/Library/LaunchAgents/"
+  viewer="$c/Helpers/Dashboard.app"
+  for contents in "$c" "$viewer/Contents"; do
+    mkdir -p "$contents/"{MacOS,Resources}
+    cp dashboard/Info.plist "$contents/"
+    cp "$work/AppIcon.icns" "$contents/Resources/"
+  done
+  plutil -replace CFBundleExecutable -string EnergyDashboard "$viewer/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string ru.devxops.energy-dashboard.viewer "$viewer/Contents/Info.plist"
   suffix=-$flavor
   targets=("$flavor")
   if [[ $flavor == universal ]]; then targets=(arm64 x86_64); suffix=''; fi
   for exe in EnergyDashboard battery-monitor; do
-    name=$exe
-    if [[ $exe == battery-monitor ]]; then name=EnergyAgent; fi
+    binary="$viewer/Contents/MacOS/EnergyDashboard"
+    if [[ $exe == battery-monitor ]]; then binary="$c/MacOS/EnergyDashboardAgent"; fi
     inputs=()
     for arch in "${targets[@]}"; do inputs+=("$work/$arch/$exe"); done
-    lipo -create "${inputs[@]}" -output "$c/MacOS/$name"
-    chmod 755 "$c/MacOS/$name"
+    lipo -create "${inputs[@]}" -output "$binary"
+    chmod 755 "$binary"
   done
   chmod -R go+rX "$app"
-  codesign --force -s - --timestamp=none -i ru.devxops.energy-dashboard.agent "$c/MacOS/EnergyAgent"
+  codesign --force -s - --timestamp=none "$viewer"
   codesign --force -s - --timestamp=none "$app"
   dmg="$out/EnergyDashboard-$version$suffix.dmg"
   python3 - "$app" "$work/background.png" "$dmg" <<'PY'
@@ -104,9 +108,6 @@ PY
   mounted=true
   [[ $(readlink "$mount/Applications") == /Applications ]]
   bash packaging/check.sh "$mount/Energy Dashboard.app" "${targets[@]}"
-  if [[ $flavor == universal || $flavor == "$(uname -m)" ]]; then
-    "$mount/Energy Dashboard.app/Contents/MacOS/EnergyAgent" --probe >/dev/null
-  fi
   hdiutil detach -quiet "$mount"
   mounted=false
 done

@@ -436,7 +436,7 @@ final class LiveTelemetrySocketServer: @unchecked Sendable {
         maximum: TelemetryWire.maximumRequestBytes)
       let request = try TelemetryWireCodec.decodeRequest(requestPayload)
       var response = try pageProvider(request)
-      response.agentVersion = "0.2.3"
+      response.agentVersion = "0.5.0"
       let responsePayload = try TelemetryWireCodec.encodeResponse(response)
       try LiveSocketPOSIX.writeAll(try LiveSocketPOSIX.frame(responsePayload), to: descriptor)
     } catch {

@@ -174,7 +174,7 @@ private func testValidSocketPage() throws {
     TelemetryPageRequest(generation: 7, afterSequence: 999, limit: 2))
   let fields = try PropertyListSerialization.propertyList(
     from: TelemetryWireCodec.encodeResponse(empty), format: nil) as? [String: Any]
-  check(empty.samples.isEmpty && fields?["agentVersion"] as? String == "0.2.3",
+  check(empty.samples.isEmpty && fields?["agentVersion"] as? String == "0.5.0",
         "running agent identifies itself on empty pages")
 
   server.stop()

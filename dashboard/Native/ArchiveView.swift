@@ -146,23 +146,28 @@ private enum EDArchiveParser {
     keys: [String],
     rows: [String]
   ) throws -> EDArchiveSession {
+    var started = 0.0
     var previous = 0.0
     var group = 0
     var points: [EDArchivePoint] = []
     var sleepingAt: Double?
     var sleepSeconds = 0.0
+    var closed = false
     var lastEvent = ""
 
     for text in rows {
       let row = try dictionary(keys: keys, row: text)
       let time = try timestamp(row["timestamp_utc"])
-      guard let event = row["event"], dischargeEvents.contains(event), time >= previous else {
+      guard let event = row["event"], dischargeEvents.contains(event),
+            (previous == 0) == (event == "start"), !closed else {
         throw EDArchiveParseError.invalid
       }
+      if previous > 0, time < previous { group += 1 }
       if event == "wake", let sleptAt = sleepingAt {
         sleepSeconds += max(0, time - sleptAt)
         sleepingAt = nil
       }
+      if started == 0 { started = time }
       if previous > 0, time - previous > 90 { group += 1 }
       if event == "wake" { group += 1 }
       let ui = try number(row, "macos_pct")
@@ -202,19 +207,20 @@ private enum EDArchiveParser {
       }
       previous = time
       lastEvent = event
+      closed = ["ac", "stop", "ups"].contains(event)
     }
 
-    guard let first = points.first, let last = points.last,
-          last.covered != nil, last.energy != nil, previous - first.time <= 45 * 86_400 else {
+    guard let last = points.last, last.covered != nil, last.energy != nil,
+          previous - started <= 45 * 86_400 else {
       throw EDArchiveParseError.invalid
     }
     return EDArchiveSession(
       name: name,
       kind: .discharge,
-      start: first.time,
+      start: started,
       stop: previous,
       points: points,
-      closed: ["ac", "stop", "ups"].contains(lastEvent),
+      closed: closed,
       event: lastEvent,
       paused: false,
       asleep: sleepingAt != nil,
@@ -227,6 +233,7 @@ private enum EDArchiveParser {
     keys: [String],
     rows: [String]
   ) throws -> EDArchiveSession {
+    var started = 0.0
     var previous = 0.0
     var group = 0
     var points: [EDArchivePoint] = []
@@ -238,10 +245,12 @@ private enum EDArchiveParser {
     for text in rows {
       let row = try dictionary(keys: keys, row: text)
       let time = try timestamp(row["timestamp_utc"])
-      guard let event = row["event"], chargeEvents.contains(event), time >= previous,
+      guard let event = row["event"], chargeEvents.contains(event),
             (previous == 0) == (event == "charge"), !closed else {
         throw EDArchiveParseError.invalid
       }
+      if previous > 0, time < previous { group += 1 }
+      if started == 0 { started = time }
       if previous > 0, time - previous > 90 { group += 1 }
       if ["pause", "wake", "sleep", "resume"].contains(event) { group += 1 }
       previous = time
@@ -292,13 +301,13 @@ private enum EDArchiveParser {
       ))
     }
 
-    guard let first = points.first, previous - first.time <= 45 * 86_400 else {
+    guard !points.isEmpty, previous - started <= 45 * 86_400 else {
       throw EDArchiveParseError.invalid
     }
     return EDArchiveSession(
       name: name,
       kind: .charge,
-      start: first.time,
+      start: started,
       stop: previous,
       points: points,
       closed: closed,
@@ -355,6 +364,9 @@ private enum EDArchiveParser {
   private var invalidNames: Set<String> = []
   private var discharges: [EDArchiveSession] = []
   private var charges: [EDArchiveSession] = []
+#if DASHBOARD_TEST
+  var visibleSessionNames: Set<String> { Set((discharges + charges).map(\.name)) }
+#endif
   private var selectedDischarge: String?
   private var selectedCharge: String?
   private var followingDischarge = true
@@ -519,9 +531,14 @@ private enum EDArchiveParser {
     ranges.frame = NSRect(x: width - (compact ? 270 : 330), y: 5, width: compact ? 260 : 320, height: 28)
 
     let sideWidth = max(300, min(390, width * 0.34))
-    let contentHeight = max(0, height - 102)
-    charts.frame = NSRect(x: 0, y: 102, width: max(0, width - sideWidth), height: contentHeight)
-    side.frame = NSRect(x: width - sideWidth, y: 102, width: sideWidth, height: contentHeight)
+    let horizontal: CGFloat = displayedMode == 2 ? 0 : 12
+    let vertical: CGFloat = displayedMode == 2 ? 0 : 8
+    let top = controls.frame.maxY + vertical
+    let contentHeight = max(0, height - top - vertical)
+    let sideX = width - horizontal - sideWidth
+    charts.frame = NSRect(x: horizontal, y: top, width: max(0, sideX - 2 * horizontal), height: contentHeight)
+    side.frame = NSRect(x: sideX, y: top, width: sideWidth, height: contentHeight)
+    side.layer?.cornerRadius = displayedMode == 2 ? 0 : 6
     heading.frame = NSRect(x: 14, y: 12, width: sideWidth - 28, height: 20)
     subheading.frame = NSRect(x: 14, y: 32, width: sideWidth - 28, height: 16)
     let listY: CGFloat = 54
@@ -588,8 +605,9 @@ private enum EDArchiveParser {
         invalidNames.insert(name)
       }
     }
-    discharges = stored.values.filter { $0.kind == .discharge }.sorted { $0.start > $1.start }
-    charges = stored.values.filter { $0.kind == .charge }.sorted { $0.start > $1.start }
+    let visible = Array(stored.values)
+    discharges = visible.filter { $0.kind == .discharge }.sorted { $0.start > $1.start }
+    charges = visible.filter { $0.kind == .charge }.sorted { $0.start > $1.start }
 
     if followingDischarge || selectedDischarge.map({ name in !discharges.contains { $0.name == name } }) != false {
       selectedDischarge = discharges.first?.name
@@ -606,11 +624,11 @@ private enum EDArchiveParser {
       }
     }
 
-    let newestDischarge = discharges.first?.stop ?? -.infinity
-    let newestCharge = charges.first?.stop ?? -.infinity
-    let activeCharge = charges.first.map {
+    let newestDischarge = discharges.map { max($0.start, $0.stop) }.max() ?? -.infinity
+    let newestCharge = charges.map { max($0.start, $0.stop) }.max() ?? -.infinity
+    let activeCharge = charges.contains {
       !battery && !$0.closed && $0.stop >= newestDischarge
-    } ?? false
+    }
     preferredMode = !charges.isEmpty && (discharges.isEmpty || activeCharge || newestCharge > newestDischarge) ? 1 : 0
     render()
   }

@@ -55,12 +55,13 @@ import AppKit
   private let plus = NSButton(title: "+", target: nil, action: nil)
   private let scale = NSTextField(labelWithString: "×1")
   private let status = NSTextField(labelWithString: "")
-  let memory = NSTextField(labelWithString: "Память: —")
+  let memory = NSTextField(labelWithString: "Размер программы в RAM: —")
   let versions = NSTextField(labelWithString: "")
   private let preferences: DashboardPreferences
   private var archiveText = "Локальный архив"
   private var liveText = "Локальный агент · 24 часа в RAM"
   private var agent = "—"
+  private var agentPID: pid_t?
   private var automatic = true
   private var charts: EDCharts { live.isHidden ? archive.charts : live.charts }
   override var isFlipped: Bool { true }
@@ -141,12 +142,29 @@ import AppKit
     // The last pre-SemVer collector identifies itself as 2.3.
     let version = batch.agentVersion == "2.3" ? "0.2.3" : batch.agentVersion
     agent = batch.connected ? (version ?? "—") : "нет связи"
+    let pid = batch.connected ? batch.agentPID : nil
+    if pid != agentPID {
+      agentPID = pid
+      sampleMemory()
+    }
     if batch.connected && (batch.reset || !batch.samples.isEmpty) { live.apply(batch) }
     updateStatus()
   }
   func sampleMemory() {
-    let bytes = ApplicationMemorySampler.physicalFootprint()
-    memory.stringValue = bytes > 0 ? "Память: \(Int((Double(bytes)/1048576).rounded())) МиБ" : "Память: —"
+    showMemory(dashboard: ApplicationMemorySampler.physicalFootprint(),
+               agent: ApplicationMemorySampler.agentFootprint(agentPID))
+  }
+  func showMemory(dashboard: UInt64, agent: UInt64) {
+    func detail(_ bytes: UInt64) -> String {
+      guard bytes > 0 else { return "—" }
+      return String(format: "%.2f МиБ", locale: Locale(identifier: "ru_RU"), Double(bytes) / 1048576)
+    }
+    let total = dashboard > 0 && agent > 0 ? dashboard + agent : 0
+    let shown = total > 0 ? total : dashboard
+    var value = shown > 0 ? "\(Int((Double(shown) / 1048576).rounded())) МиБ" : "—"
+    if dashboard > 0 && agent == 0 { value += " (только Dashboard)" }
+    memory.stringValue = "Размер программы в RAM: \(value)"
+    memory.toolTip = "Dashboard: \(detail(dashboard))\nAgent: \(detail(agent))\nВсего: \(detail(total))"
     needsLayout = true
   }
   private func updateStatus() {

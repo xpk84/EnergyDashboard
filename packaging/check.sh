@@ -3,13 +3,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app=$1
 shift
-bash dashboard/check.sh "$app"
-agent="$app/Contents/MacOS/EnergyAgent"
-plist="$app/Contents/Library/LaunchAgents/ru.devxops.energy-dashboard.agent.plist"
+viewer="$app/Contents/Helpers/Dashboard.app"
+bash dashboard/check.sh "$viewer"
+agent="$app/Contents/MacOS/EnergyDashboardAgent"
+plist="$app/Contents/Info.plist"
 plutil -lint "$plist"
-[[ $(plutil -extract BundleProgram raw "$plist") == Contents/MacOS/EnergyAgent ]]
-[[ $(plutil -extract Label raw "$plist") == ru.devxops.energy-dashboard.agent ]]
-for bin in "$agent" "$app/Contents/MacOS/EnergyDashboard"; do
+[[ $(plutil -extract CFBundleExecutable raw "$plist") == EnergyDashboardAgent ]]
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == ru.devxops.energy-dashboard ]]
+[[ $(plutil -extract LSUIElement raw "$plist") == true && -x "$agent" ]]
+[[ ! -e "$app/Contents/Library" && ! -e "$app/Contents/MacOS/EnergyDashboard" ]]
+for key in CFBundleVersion CFBundleShortVersionString; do
+  [[ $(plutil -extract "$key" raw "$plist") == "$(plutil -extract "$key" raw "$viewer/Contents/Info.plist")" ]]
+done
+cmp "$app/Contents/Resources/AppIcon.icns" "$viewer/Contents/Resources/AppIcon.icns"
+for bin in "$agent" "$viewer/Contents/MacOS/EnergyDashboard"; do
   for target in "$@"; do lipo "$bin" -verify_arch "$target"; done
   slices=($(lipo -archs "$bin")); [[ ${#slices[@]} == $# ]]
   codesign --verify --strict --all-architectures "$bin"

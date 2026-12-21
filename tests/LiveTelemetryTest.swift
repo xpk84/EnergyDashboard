@@ -176,6 +176,23 @@ struct LiveTelemetryTests {
         && full.estimatedMemoryBytes < 32 * 1_024 * 1_024,
       "full 24h process buffer accounts for less than 32 MiB")
 
+    let history = LiveTelemetryBuffer(capacity: 4, windowNanoseconds: UInt64.max)
+    func record(_ tick: UInt64, _ name: String, _ start: UInt64) -> LiveProcess {
+      let row = LiveProcess(pid: 7, startIdentity: start, displayName: name,
+                            cpuPercent: Double(tick).nextUp, residentBytes: UInt64.max - tick)
+      history.append(continuousNanoseconds: tick, registryTimestamp: nil,
+                     inputPowerWatts: nil, processes: [row])
+      return row
+    }
+    let original = [record(1, "old", 1), record(2, "renamed", 1), record(3, "new", 2)]
+    let held = history.page(requestedGeneration: nil, afterSequence: nil, limit: 3)
+    for tick in 4...4_200 { _ = record(UInt64(tick), "p\(tick)", UInt64(tick)) }
+    history.restart()
+    check(held.samples.flatMap(\.processes) == original && history.count == 0,
+          "immutable page survives name change, PID reuse, cache turnover and reset")
+    check(full.estimatedMemoryBytes < 16 * 1_024 * 1_024,
+          "compact full-day recurring process payload stays below 16 MiB including cache")
+
     let churn = LiveTelemetryBuffer(capacity: 1, windowNanoseconds: UInt64.max)
     func appendUniqueNames(_ tick: Int) {
       let processes = (0..<60).map { index in

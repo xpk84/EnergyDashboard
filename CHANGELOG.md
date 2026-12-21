@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — local preview
+
+- Run EnergyDashboardAgent 0.4.0 as the main app and open the nested Dashboard viewer on demand.
+- Share one optional macOS login item without treating a viewer preference as permission to collect data.
+- Keep the menu icon and live history available after closing the viewer. No automatic migration from the old LaunchAgent.
+
 ## 0.4.0 — local preview
 
 - Package the dashboard and opt-in per-user agent together for macOS 14+.

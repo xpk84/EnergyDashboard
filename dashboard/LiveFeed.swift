@@ -13,10 +13,15 @@ struct LiveFeedBatch {
   let samples: [TelemetryWireSequencedSample]
   var agentVersion: String? = nil
   var connected = true
+  var agentPID: pid_t? = nil
+  var hasMore = false
 }
 
-private struct LiveSocketPageClient {
+private final class LiveSocketPageClient {
   let path: String
+  // Accessed only by the feed's serial polling queue.
+  private(set) var peerPID: pid_t?
+  init(path: String) { self.path = path }
 
   func request(_ request: TelemetryPageRequest) throws -> TelemetryPageResponse {
     try validatePath()
@@ -47,6 +52,10 @@ private struct LiveSocketPageClient {
     guard getpeereid(descriptor, &peerUID, &peerGID) == 0, peerUID == getuid() else {
       throw LiveFeedError.invalidSocket
     }
+    var pid: pid_t = 0
+    var size = socklen_t(MemoryLayout<pid_t>.size)
+    let result = getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &size)
+    peerPID = result == 0 && size == MemoryLayout<pid_t>.size && pid > 0 ? pid : nil
     let payload = try TelemetryWireCodec.encodeRequest(request)
     try writeFrame(payload, descriptor)
     return try TelemetryWireCodec.decodeResponse(readFrame(descriptor))
@@ -127,6 +136,8 @@ final class LiveFeed {
   typealias Request = (TelemetryPageRequest) throws -> TelemetryPageResponse
   typealias Delivery = (LiveFeedBatch) -> Void
 
+  // Smaller pages bound agent-side plist allocation without changing the wire or handoff.
+  private static let viewerPageLimit: UInt16 = 64
   private let request: Request
   private let pollDelay: TimeInterval
   private let retryDelay: TimeInterval
@@ -141,10 +152,13 @@ final class LiveFeed {
   private var afterSequence: UInt64?
   private var failures = 0
   private var lastVersion: String?
+  private var lastPID: pid_t?
+  private var peerPID: () -> pid_t? = { nil }
 
   convenience init(socketURL: URL, deliver: @escaping Delivery) {
     let client = LiveSocketPageClient(path: socketURL.path)
     self.init(request: client.request, deliver: deliver)
+    peerPID = { client.peerPID }
   }
 
   init(
@@ -174,6 +188,7 @@ final class LiveFeed {
     afterSequence = nil
     failures = 0
     lastVersion = nil
+    lastPID = nil
     lock.unlock()
     schedule(after: 0, token: current)
   }
@@ -211,7 +226,7 @@ final class LiveFeed {
         let response = try request(
           TelemetryPageRequest(
             generation: cursor.generation, afterSequence: cursor.afterSequence,
-            limit: TelemetryWire.maximumPageLimit))
+            limit: Self.viewerPageLimit))
         guard isRunning(expected), valid(response, after: cursor.afterSequence) else {
           throw LiveFeedError.invalidFrame
         }
@@ -219,14 +234,16 @@ final class LiveFeed {
         update(response, reset: reset, token: expected)
         lock.lock()
         guard running, token == expected else { lock.unlock(); return }
-        let changed = failures > 0 || lastVersion != response.agentVersion
+        let pid = peerPID()
+        let changed = failures > 0 || lastVersion != response.agentVersion || lastPID != pid
+        lastPID = pid
         failures = 0
         lastVersion = response.agentVersion
         lock.unlock()
         if changed || reset || !response.samples.isEmpty {
           let batch = LiveFeedBatch(
             generation: response.generation, reset: reset, samples: response.samples,
-            agentVersion: response.agentVersion)
+            agentVersion: response.agentVersion, agentPID: pid, hasMore: response.hasMore)
           // Never hold the feed lock across delivery. A slow UI backpressures paging.
           DispatchQueue.main.sync { [weak self] in
             guard let self, self.isRunning(expected) else { return }

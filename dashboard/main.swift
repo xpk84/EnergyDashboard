@@ -2,8 +2,9 @@ import AppKit
 
 MainActor.assumeIsolated {
   let app = NSApplication.shared
-  app.setActivationPolicy(.accessory)
-  let dashboard = Dashboard()
+  app.setActivationPolicy(Dashboard.activationPolicy)
+  guard let defaults = UserDefaults(suiteName: Startup.identifier) else { exit(78) }
+  let dashboard = Dashboard(preferences: DashboardPreferences(defaults: defaults))
   app.delegate = dashboard
   withExtendedLifetime(dashboard) { app.run() }
 }

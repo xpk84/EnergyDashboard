@@ -1,7 +1,10 @@
 import AppKit
 
 private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
-  precondition(condition(), message)
+  guard condition() else {
+    print("FAIL: \(message)")
+    exit(1)
+  }
 }
 
 @MainActor private func descendant<T: NSView>(
@@ -86,6 +89,82 @@ private func chargeCSV(start: Date, percentages: [Int], closed: Bool = true) -> 
     rows.append(header.map { values[$0] ?? "" }.joined(separator: ","))
   }
   return rows.joined(separator: "\n") + "\n"
+}
+
+private func shortDischargeCSV(start: Date, seconds: TimeInterval, closed: Bool) -> String {
+  let end = start.addingTimeInterval(seconds)
+  let events = closed ? ["start", "ac"] : ["start", "sample"]
+  return ([baseHeader.joined(separator: ",")] + events.enumerated().map { index, event in
+    let values: [String: String] = [
+      "timestamp_utc": ISO8601DateFormatter().string(from: index == 0 ? start : end),
+      "event": event, "source": index == 0 ? "battery" : (closed ? "ac" : "battery"),
+      "display": "on", "macos_pct": "100", "raw_pct": "99", "delta_pp": "1",
+      "power_w": "20", "energy_wh": "0", "covered_s": "0",
+    ]
+    return baseHeader.map { values[$0] ?? "" }.joined(separator: ",")
+  }).joined(separator: "\n") + "\n"
+}
+
+private func delayedPointDischargeCSV(start: Date) -> String {
+  var lines = shortDischargeCSV(start: start, seconds: 120, closed: true)
+    .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+  var first = lines[1].split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+  first[4] = ""
+  first[5] = ""
+  first[6] = ""
+  lines[1] = first.joined(separator: ",")
+  return lines.joined(separator: "\n")
+}
+
+private func postTerminalDischargeCSV(start: Date, finalEvent: String) -> String {
+  var lines = shortDischargeCSV(start: start, seconds: 30, closed: true)
+    .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+  var terminal = lines[2].split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+  terminal[0] = ISO8601DateFormatter().string(from: start.addingTimeInterval(120))
+  terminal[1] = finalEvent
+  lines.insert(terminal.joined(separator: ","), at: 3)
+  return lines.joined(separator: "\n")
+}
+
+private func backwardDischargeCSV(start: Date) -> String {
+  var lines = shortDischargeCSV(start: start, seconds: 60, closed: true)
+    .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+  var terminal = lines[2].split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+  terminal[0] = ISO8601DateFormatter().string(from: start.addingTimeInterval(-120))
+  lines[2] = terminal.joined(separator: ",")
+  return lines.joined(separator: "\n")
+}
+
+private func malformedFirstDischargeCSV(start: Date) -> String {
+  var lines = shortDischargeCSV(start: start, seconds: 120, closed: true)
+    .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+  var first = lines[1].split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+  first[1] = "sample"
+  lines[1] = first.joined(separator: ",")
+  return lines.joined(separator: "\n")
+}
+
+private func shortChargeCSV(start: Date, seconds: TimeInterval, closed: Bool = true) -> String {
+  let temperatures = Array(baseHeader.suffix(4))
+  let header = Array(baseHeader.dropLast(4)) + ["input_w", "adapter_w", "eta_min", "full"] + temperatures
+  return ([header.joined(separator: ",")] + [0.0, seconds].enumerated().map { index, offset in
+    let values: [String: String] = [
+      "timestamp_utc": ISO8601DateFormatter().string(from: start.addingTimeInterval(offset)),
+      "event": index == 0 ? "charge" : (closed ? "full" : "sample"), "source": "ac", "display": "on",
+      "macos_pct": index == 0 ? "40" : "50", "raw_pct": "39", "delta_pp": "1",
+      "power_w": "-60", "energy_wh": "1", "covered_s": "60", "full": index == 0 || !closed ? "0" : "1",
+    ]
+    return header.map { values[$0] ?? "" }.joined(separator: ",")
+  }).joined(separator: "\n") + "\n"
+}
+
+private func backwardChargeCSV(start: Date) -> String {
+  var lines = shortChargeCSV(start: start, seconds: 60)
+    .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+  var terminal = lines[2].split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+  terminal[0] = ISO8601DateFormatter().string(from: start.addingTimeInterval(-120))
+  lines[2] = terminal.joined(separator: ",")
+  return lines.joined(separator: "\n")
 }
 
 @MainActor private func textDescendant(_ root: NSView, value: String) -> NSTextField {
@@ -228,13 +307,28 @@ struct ArchiveTest {
       ["name": "discharge-new.csv", "csv": dischargeCSV(start: d1, percentages: [90, 86, 78])],
       ["name": "charge-old.csv", "csv": chargeCSV(start: c0, percentages: [20, 45, 80])],
       ["name": "charge-new.csv", "csv": chargeCSV(start: c1, percentages: [40, 70, 100])],
+      ["name": "discharge-short-closed.csv", "csv": shortDischargeCSV(start: d1.addingTimeInterval(1), seconds: 59.999, closed: true)],
+      ["name": "discharge-short-active.csv", "csv": shortDischargeCSV(start: d0.addingTimeInterval(1), seconds: 30, closed: false)],
+      ["name": "discharge-exact-minute.csv", "csv": shortDischargeCSV(start: d0.addingTimeInterval(-120), seconds: 60, closed: true)],
+      ["name": "discharge-delayed-point.csv", "csv": delayedPointDischargeCSV(start: d0.addingTimeInterval(-300))],
+      ["name": "charge-short-closed.csv", "csv": shortChargeCSV(start: c0.addingTimeInterval(-120), seconds: 59.999)],
+      ["name": "charge-short-active.csv", "csv": shortChargeCSV(start: c0.addingTimeInterval(-180), seconds: 30, closed: false)],
+      ["name": "charge-exact-minute.csv", "csv": shortChargeCSV(start: c0.addingTimeInterval(-300), seconds: 60)],
+      ["name": "charge-backward-clock.csv", "csv": backwardChargeCSV(start: c0.addingTimeInterval(-600))],
+      ["name": "discharge-after-terminal-sample.csv", "csv": postTerminalDischargeCSV(start: d0.addingTimeInterval(-600), finalEvent: "sample")],
+      ["name": "discharge-after-terminal-stop.csv", "csv": postTerminalDischargeCSV(start: d0.addingTimeInterval(-900), finalEvent: "stop")],
+      ["name": "discharge-backward-clock.csv", "csv": backwardDischargeCSV(start: d0.addingTimeInterval(-1_200))],
+      ["name": "discharge-malformed-first.csv", "csv": malformedFirstDischargeCSV(start: d0.addingTimeInterval(-1_500))],
       ["name": "broken.csv", "csv": "not,a,battery,csv\n"],
-    ], removed: [], errors: 2, battery: false)
+    ], removed: [], errors: 3, battery: false)
 
     expect(archive.preferredMode == 1, "latest charge must select charge mode automatically")
-    expect(statuses.last?.contains("Разряд: 2") == true, "status must count discharge sessions")
-    expect(statuses.last?.contains("Заряд: 2") == true, "status must count charge sessions")
-    expect(statuses.last?.contains("Не прочитано: 3") == true, "parse and feed errors must not be omitted")
+    expect(statuses.last?.contains("Разряд: 7") == true,
+           "current-format public sessions remain visible regardless of wall-clock span")
+    expect(statuses.last?.contains("Заряд: 6") == true,
+           "current-format public charges remain visible regardless of wall-clock span")
+    expect(statuses.last?.contains("Не прочитано: 7") == true,
+           "parse, post-terminal and feed errors must not be omitted")
 
     let kpi: NSView = descendant(archive, id: "archive.kpi")
     expect(abs(kpi.frame.height - 64) < 1, "KPI strip must be 64 points high")
@@ -242,20 +336,44 @@ struct ArchiveTest {
     let follow: NSButton = descendant(archive, id: "archive.follow")
     let compare: NSButton = descendant(archive, id: "archive.compare")
     let ranges: NSSegmentedControl = descendant(archive, id: "archive.ranges")
-    expect(session.numberOfItems == 2, "discharge mode must expose every session")
+    expect(session.numberOfItems == 7, "discharge mode includes every published current-format session")
+    expect(archive.visibleSessionNames.contains("discharge-short-active.csv"),
+           "active short discharge remains visible")
+    expect(archive.visibleSessionNames.contains("discharge-short-closed.csv"),
+           "published discharge remains visible after a backward wall-clock adjustment")
+    expect(archive.visibleSessionNames.contains("discharge-exact-minute.csv"),
+           "exact-minute discharge remains visible")
+    expect(archive.visibleSessionNames.contains("charge-short-active.csv"),
+           "active short charge remains visible")
+    expect(archive.visibleSessionNames.contains("charge-short-closed.csv"),
+           "published charge remains visible after a backward wall-clock adjustment")
+    expect(archive.visibleSessionNames.contains("charge-exact-minute.csv"),
+           "exact-minute charge remains visible")
+    expect(!archive.visibleSessionNames.contains("discharge-after-terminal-sample.csv")
+             && !archive.visibleSessionNames.contains("discharge-after-terminal-stop.csv"),
+           "rows after a discharge terminal event invalidate the session")
+    expect(archive.visibleSessionNames == Set([
+      "discharge-old.csv", "discharge-new.csv", "discharge-short-active.csv",
+      "discharge-short-closed.csv", "discharge-exact-minute.csv", "discharge-delayed-point.csv",
+      "discharge-backward-clock.csv",
+      "charge-old.csv", "charge-new.csv", "charge-short-closed.csv", "charge-short-active.csv", "charge-exact-minute.csv",
+      "charge-backward-clock.csv",
+    ]), "archive exposes exactly the expected session names")
     expect(!follow.isHidden, "session and follow controls belong to archive view")
     expect(!compare.isHidden && !ranges.isHidden, "compare and range controls belong to archive view")
 
     archive.show(mode: 0)
     expect(archive.preferredMode == 1, "show(mode:) must not overwrite automatic preferred mode")
-    expect(archive.charts.dataKey.contains("discharge-new.csv") == true, "latest discharge must render")
+    expect(archive.charts.dataKey.contains("discharge-short-closed.csv") == true,
+           "latest published discharge must render even with a short wall-clock span")
     expect(archive.charts.plotViews.map(\.plot).count == 3, "discharge renders charge/power, delta, temperature")
-    expect(archive.charts.times.count == 3, "partial trailing CSV row must be ignored")
+    expect(archive.charts.times.count == 2, "current-format short-wall session remains renderable")
 
     session.selectItem(at: 1)
     session.sendAction(session.action, to: session.target)
     expect(manual.last == true, "choosing a session reports manual selection")
-    expect(archive.charts.dataKey.contains("discharge-old.csv") == true, "manual discharge selection renders")
+    expect(!archive.charts.dataKey.contains("discharge-short-closed.csv"),
+           "manual discharge selection renders a different session")
     expect(!follow.isHidden, "follow action appears after manual selection")
     follow.performClick(nil)
     expect(manual.last == false, "follow latest reports automatic selection")
@@ -278,7 +396,7 @@ struct ArchiveTest {
 
     archive.show(mode: 1)
     expect(compare.title == "Сравнить", "changing tabs closes comparison and restores its control")
-    expect(session.numberOfItems == 2, "charge mode must expose every charge session")
+    expect(session.numberOfItems == 6, "charge mode includes every published current-format session")
     expect(archive.charts.plotViews.map(\.plot).first?.lines.map(\.name).contains("В аккумулятор") == true,
            "charge chart preserves charge power semantics")
     session.selectItem(at: 1)
@@ -328,12 +446,12 @@ struct ArchiveTest {
            "a scrolled session row must remain selectable")
 
     archive.apply(changes: [], removed: ["charge-old.csv"], errors: 0, battery: true)
-    expect(session.numberOfItems == 1, "removed charge disappears from shared selection")
+    expect(session.numberOfItems == 5, "removed charge disappears from shared selection")
     expect(manual.last == false, "removing manual selection resumes follow latest")
-    expect(statuses.last?.contains("Не прочитано: 1") == true, "unrepaired invalid files remain visible after feed errors clear")
+    expect(statuses.last?.contains("Не прочитано: 4") == true, "unrepaired invalid files remain visible after feed errors clear")
 
     archive.apply(changes: [["name": "missing-payload.csv"]], removed: [], errors: 0, battery: true)
-    expect(statuses.last?.contains("Не прочитано: 2") == true, "malformed feed changes must not be silently omitted")
+    expect(statuses.last?.contains("Не прочитано: 5") == true, "malformed feed changes must not be silently omitted")
 
     archive.apply(changes: [[
       "name": "discharge-latest.csv",
@@ -354,6 +472,15 @@ struct ArchiveTest {
     expect(equalStop.preferredMode == 1, "an active charge wins an equal latest timestamp")
     equalStop.apply(changes: [], removed: [], errors: 0, battery: true)
     expect(equalStop.preferredMode == 0, "battery activity wins when equal charge data is not active")
+    let overlapping = EDArchive(frame: .zero)
+    overlapping.apply(changes: [
+      ["name": "later-start-discharge.csv", "csv": dischargeCSV(
+        start: calendar.date(from: "2026-03-01T10:00:00Z")!, percentages: [80, 75, 70])],
+      ["name": "earlier-start-later-stop.csv", "csv": shortChargeCSV(
+        start: calendar.date(from: "2026-03-01T09:30:00Z")!, seconds: 7_200)],
+    ], removed: [], errors: 0, battery: true)
+    expect(overlapping.preferredMode == 1,
+           "preferred mode uses latest activity across every session, not only latest start")
     print("PASS: archive parsing, automatic mode, controls, ranges, compare, shared charge selection, balance")
   }
 }

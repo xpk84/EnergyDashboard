@@ -50,8 +50,11 @@ import Foundation
     RunLoop.main.run(until: Date().addingTimeInterval(0.18))
     lock.lock()
     let stopped = requests.count == stoppedAt
+    let limits = requests.map(\.limit)
     lock.unlock()
     require(stopped, "stop cancels polling")
+    require(!limits.isEmpty && limits.allSatisfy { $0 == 64 } && TelemetryWire.maximumPageLimit == 256,
+            "viewer reads 64 per page without reducing legacy wire capacity")
 
     // A blocked AppKit run loop must not queue a full day of telemetry.
     let counter = NSLock()
@@ -87,7 +90,8 @@ import Foundation
         && socketBatches.flatMap(\.samples).map(\.sequence) == [4, 5]
     }
     socketFeed.stop()
-    require(socketBatches.first?.agentVersion == "0.2.3", "native transport version")
+    require(socketBatches.first?.agentVersion == "0.5.0", "native transport version")
+    require(socketBatches.first?.agentPID == getpid(), "native transport identifies actual UNIX peer")
     var events = [LiveFeedBatch]()
     var calls = 0
     let monitor = LiveFeed(request: { _ in

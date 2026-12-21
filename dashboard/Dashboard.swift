@@ -4,6 +4,10 @@ import IOKit.ps
 
 @MainActor
 final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
+  static let activationPolicy: NSApplication.ActivationPolicy = .regular
+  static let openSettingsNotification = Notification.Name("ru.devxops.energy-dashboard.openSettings")
+  static let openDashboardNotification = Notification.Name("ru.devxops.energy-dashboard.openDashboard")
+  static let loginNotification = Notification.Name("ru.devxops.energy-dashboard.loginViewer")
   #if DASHBOARD_TEST
   let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("fixtures")
   #else
@@ -11,27 +15,58 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
   #endif
   var window: NSWindow?
   var page: DashboardView?
-  var item: NSStatusItem?
   var feed: Feed?
   var liveFeed: LiveFeed?
   var memoryTimer: Timer?
+  private var observesOpenSettings = false
   let preferences: DashboardPreferences
+  private let agentService: LoginService
+  private var awaitingMonitorApproval = false
+  private let launchArguments: [String]
+  private let loginLaunchProvider: @MainActor () -> Bool
+  private let terminationHandler: @MainActor () -> Void
   lazy var settings = PreferencesController(preferences: preferences, archiveDirectory: directory)
   var settingsWindow: NSWindow? { settings.window }
-  init(preferences: DashboardPreferences = DashboardPreferences()) {
+  init(
+    preferences: DashboardPreferences = DashboardPreferences(),
+    agentService: LoginService = OuterLoginService(intent: .monitor),
+    launchArguments: [String] = CommandLine.arguments,
+    loginLaunchProvider: @escaping @MainActor () -> Bool = Dashboard.currentLaunchIsLoginItem,
+    terminationHandler: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }
+  ) {
     self.preferences = preferences
+    self.agentService = agentService
+    self.launchArguments = launchArguments
+    self.loginLaunchProvider = loginLaunchProvider
+    self.terminationHandler = terminationHandler
     super.init()
     settings.onRememberZoomChanged = { [weak self] _, _ in
       self?.page?.applyPreferences()
     }
   }
-  #if !DASHBOARD_TEST
-  private let service = SMAppService.agent(plistName: "ru.devxops.energy-dashboard.agent.plist")
+  private static func currentLaunchIsLoginItem() -> Bool {
+    let event = NSAppleEventManager.shared().currentAppleEvent
+    return event?.eventID == kAEOpenApplication
+      && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+  }
+
+  func applicationDidBecomeActive(_ notification: Notification) {
+    guard let status = agentService.status else { return }
+    let approved = awaitingMonitorApproval && status == .enabled
+    awaitingMonitorApproval = status == .requiresApproval
+    if approved { agentService.startCollector() }
+  }
+
   @objc private func manageAgent() {
     let dialog = NSAlert()
     dialog.messageText = "Фоновый мониторинг"
-    let enabled = service.status == .enabled
-    let pending = service.status == .requiresApproval
+    guard let status = agentService.status else {
+      dialog.informativeText = "Не удалось проверить состояние мониторинга. Повторите попытку."
+      dialog.runModal()
+      return
+    }
+    let enabled = status == .enabled
+    let pending = status == .requiresApproval
     dialog.informativeText = enabled ? "Остановка очистит оперативную историю. Архив CSV сохранится." :
       (pending ? "Разрешите фоновую работу в системных настройках или отмените регистрацию." :
       "Агент запускается при входе и работает после выхода из приложения. Имена процессов, CPU и RAM хранятся в памяти до 24 часов. Сессии питания сохраняются локально в CSV.")
@@ -41,20 +76,26 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let response = dialog.runModal()
     guard response != .alertSecondButtonReturn else { return }
     do {
-      if enabled || response == .alertThirdButtonReturn { try service.unregister() }
-      else if pending { SMAppService.openSystemSettingsLoginItems() }
-      else {
+      if enabled || response == .alertThirdButtonReturn {
+        try agentService.unregister()
+        awaitingMonitorApproval = false
+      } else if pending {
+        awaitingMonitorApproval = true
+        SMAppService.openSystemSettingsLoginItems()
+      } else {
+        #if !DASHBOARD_TEST
         try Storage.prepare()
-        try service.register()
-        if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        #endif
+        let result = try agentService.register()
+        awaitingMonitorApproval = result == .requiresApproval
+        if awaitingMonitorApproval { SMAppService.openSystemSettingsLoginItems() }
+        else if result == .enabled { agentService.startCollector() }
       }
     } catch { NSAlert(error: error).runModal() }
   }
-  #endif
   func applicationDidFinishLaunching(_ note: Notification) {
     #if !DASHBOARD_TEST
-    let folder = Bundle.main.bundleURL.deletingLastPathComponent().standardizedFileURL.path
-    guard folder == "/Applications" || folder == Storage.home.appendingPathComponent("Applications").path,
+    guard Startup.installed(OuterLoginService.outer),
           !Storage.legacy else {
       let alert = NSAlert()
       alert.messageText = Storage.legacy ? "Обнаружен отдельный агент. Для этой установки нужна миграция." : "Сначала скопируйте приложение в Applications."
@@ -65,15 +106,24 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     do { try Storage.prepare() } catch { NSAlert(error: error).runModal(); NSApp.terminate(nil); return }
     #endif
     install()
-    let event = NSAppleEventManager.shared().currentAppleEvent
-    let loginLaunch = event?.eventID == kAEOpenApplication
-      && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-    if PreferencesController.shouldShowDashboard(
+    let loginLaunch = launchArguments.dropFirst().contains("--login-viewer") || loginLaunchProvider()
+    let openSettings = launchArguments.dropFirst().contains("--settings")
+    if openSettings {
+      show()
+      showSettings()
+    } else if PreferencesController.shouldShowDashboard(
       loginLaunch: loginLaunch, launchHidden: preferences.launchHidden)
     { show() }
+    else {
+      terminationHandler()
+      return
+    }
+    startObservingOpenSettings()
     #if !DASHBOARD_TEST
-    if !loginLaunch && service.status != .enabled && !UserDefaults.standard.bool(forKey: "offeredAgent") {
-      UserDefaults.standard.set(true, forKey: "offeredAgent")
+    if !loginLaunch && !openSettings && !preferences.defaults.bool(forKey: "offeredAgent"),
+      let status = agentService.status, status != .enabled
+    {
+      preferences.defaults.set(true, forKey: "offeredAgent")
       manageAgent()
     }
     #endif
@@ -83,36 +133,54 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     show()
     return true
   }
-  func applicationWillTerminate(_ notification: Notification) { stopFeeds() }
+  func applicationWillTerminate(_ notification: Notification) {
+    stopObservingOpenSettings()
+    stopFeeds()
+  }
+  private func startObservingOpenSettings() {
+    guard !observesOpenSettings else { return }
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(openSettingsFromAgent), name: Self.openSettingsNotification,
+      object: nil, suspensionBehavior: .deliverImmediately)
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(openDashboardFromAgent), name: Self.openDashboardNotification,
+      object: nil, suspensionBehavior: .deliverImmediately)
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(openDashboardFromAgent), name: Self.loginNotification,
+      object: nil, suspensionBehavior: .deliverImmediately)
+    observesOpenSettings = true
+  }
+  private func stopObservingOpenSettings() {
+    guard observesOpenSettings else { return }
+    DistributedNotificationCenter.default().removeObserver(
+      self, name: Self.openSettingsNotification, object: nil)
+    DistributedNotificationCenter.default().removeObserver(
+      self, name: Self.openDashboardNotification, object: nil)
+    DistributedNotificationCenter.default().removeObserver(self, name: Self.loginNotification, object: nil)
+    observesOpenSettings = false
+  }
+  @objc private func openDashboardFromAgent(_ notification: Notification) {
+    guard PreferencesController.shouldShowDashboard(
+      loginLaunch: notification.name == Self.loginNotification, launchHidden: preferences.launchHidden)
+    else { return }
+    NSApp.activate(ignoringOtherApps: true)
+    show()
+  }
+  @objc private func openSettingsFromAgent(_ notification: Notification) {
+    openDashboardFromAgent(notification)
+    showSettings()
+  }
   func install() {
-    let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item = status
-    let image = NSImage(
-      systemSymbolName: "chart.xyaxis.line", accessibilityDescription: "Energy Dashboard")
-    if let image {
-      image.isTemplate = true
-      status.button?.image = image
-    } else {
-      status.button?.title = "Δ"
-    }
-    status.button?.toolTip = "Energy Dashboard — аккумулятор и питание"
-    let menu = NSMenu()
-    for (title, action, key) in [
-      ("Открыть дашборд", #selector(show), "o"), ("Настройки…", #selector(showSettings), ","),
-      ("Показать CSV в Finder", #selector(reveal), ""),
-      ("Завершить Energy Dashboard", #selector(quit), "q"),
-    ] {
-      if key == "q" { menu.addItem(.separator()) }
-      menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
-    }
-    #if !DASHBOARD_TEST
-    menu.insertItem(withTitle: "Фоновый мониторинг…", action: #selector(manageAgent), keyEquivalent: "", at: 1).target = self
-    #endif
-    status.menu = menu
     let bar = NSMenu()
     let entry = bar.addItem(withTitle: "Energy Dashboard", action: nil, keyEquivalent: "")
     let standard = NSMenu()
     standard.addItem(withTitle: "Настройки…", action: #selector(showSettings), keyEquivalent: ",").target = self
+    standard.addItem(
+      withTitle: "Фоновый мониторинг…", action: #selector(manageAgent), keyEquivalent: ""
+    ).target = self
+    standard.addItem(
+      withTitle: "Показать CSV в Finder", action: #selector(reveal), keyEquivalent: ""
+    ).target = self
     standard.addItem(.separator())
     standard.addItem(
       withTitle: "Закрыть окно", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -168,10 +236,12 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     liveFeed?.start()
   }
   func windowWillClose(_ note: Notification) {
+    stopObservingOpenSettings()
     stopFeeds()
     window?.contentView = nil
     page = nil
     window = nil
+    terminationHandler()
   }
   private func stopFeeds() {
     memoryTimer?.invalidate()

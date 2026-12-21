@@ -197,6 +197,24 @@ func testNativeMouseAndKeyboardEvents() {
     keyCode: 53)!
   plot.keyDown(with: escapeEvent)
   expect(charts.selectedIndex == 3 && !charts.isPinned, "native Escape restores latest-point follow")
+  charts.restore(degree: 2)
+  let initial = charts.visibleRange
+  let degree = charts.degree
+  func scroll(x: Int32, y: Int32) {
+    let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                     wheel1: y, wheel2: x, wheel3: 0)!
+    cg.flags = []
+    plot.scrollWheel(with: NSEvent(cgEvent: cg)!)
+  }
+  scroll(x: 40, y: 2)
+  let past = charts.visibleRange
+  expect(past.lowerBound < initial.lowerBound && past.upperBound < initial.upperBound,
+         "positive horizontal trackpad delta reveals earlier times")
+  scroll(x: -40, y: -2)
+  expect(abs(charts.visibleRange.lowerBound - initial.lowerBound) < 0.0001 &&
+         abs(charts.degree - degree) < 0.0001, "reverse swipe restores time without zooming")
+  scroll(x: 1, y: 40)
+  expect(charts.visibleRange.lowerBound > initial.lowerBound, "vertical scrolling keeps its direction")
   window.close()
 }
 

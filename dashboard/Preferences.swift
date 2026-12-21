@@ -3,12 +3,59 @@ import Darwin
 import ServiceManagement
 
 protocol LoginService {
-  var status: SMAppService.Status { get }
-  func register() throws
+  var status: SMAppService.Status? { get }
+  @discardableResult func register() throws -> SMAppService.Status
+  func startCollector()
   func unregister() throws
 }
 
-extension SMAppService: LoginService {}
+// Invoke only the enclosing main executable. Registering .mainApp from this
+// nested process would register the viewer instead of the collector.
+struct OuterLoginService: LoginService {
+  enum Intent: String { case monitor, viewer }
+  let intent: Intent
+  static var outer: URL {
+    Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+  }
+  private func call(_ action: String) throws -> SMAppService.Status {
+    let outer = Self.outer
+    guard Startup.installed(outer) else { throw POSIXError(.EINVAL) }
+    let child = Process()
+    child.executableURL = outer.appendingPathComponent("Contents/MacOS/EnergyDashboardAgent")
+    child.arguments = ["--startup", intent.rawValue + "-" + action]
+    let pipe = Pipe()
+    child.standardOutput = pipe
+    let finished = DispatchSemaphore(value: 0)
+    child.terminationHandler = { _ in finished.signal() }
+    try child.run()
+    guard finished.wait(timeout: .now() + 5) == .success else {
+      if child.isRunning { child.terminate() }
+      throw POSIXError(.ETIMEDOUT)
+    }
+    guard child.terminationStatus == 0,
+      let data = try pipe.fileHandleForReading.readToEnd(),
+      let raw = Int(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)),
+      let value = SMAppService.Status(rawValue: raw) else { throw POSIXError(.EIO) }
+    return value
+  }
+  var status: SMAppService.Status? { try? call("status") }
+  func register() throws -> SMAppService.Status { try call("on") }
+  func startCollector() {
+    guard intent == .monitor, Startup.installed(Self.outer) else { return }
+    let config = NSWorkspace.OpenConfiguration()
+    config.arguments = ["--background"]
+    config.activates = false
+    NSWorkspace.shared.openApplication(at: Self.outer, configuration: config) { _, error in
+      if let error { DispatchQueue.main.async { NSAlert(error: error).runModal() } }
+    }
+  }
+  func unregister() throws {
+    _ = try call("off")
+    DistributedNotificationCenter.default().postNotificationName(
+      Startup.changed, object: nil, userInfo: nil, deliverImmediately: true)
+  }
+}
 
 final class DashboardPreferences {
   static let hiddenKey = "launchHidden"
@@ -55,6 +102,7 @@ final class PreferencesController: NSObject {
   private let loginService: LoginService
   private let archiveDirectory: URL
   private var autoStart: NSSwitch!
+  private var lastAutoStart: NSControl.StateValue = .off
   private var hidden: NSSwitch!
   private var remember: NSSwitch!
   private var retention: NSStepper!
@@ -100,7 +148,7 @@ final class PreferencesController: NSObject {
   }
 
   init(
-    preferences: DashboardPreferences, loginService: LoginService = SMAppService.mainApp,
+    preferences: DashboardPreferences, loginService: LoginService = OuterLoginService(intent: .viewer),
     archiveDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent("work/tools/battery-monitor/data", isDirectory: true)
   ) {
@@ -141,7 +189,7 @@ final class PreferencesController: NSObject {
     autoStart = toggle("Включить автозапуск", action: #selector(toggleAutoStart))
     stack.addArrangedSubview(row(autoStart, detail: "Запускать Energy Dashboard после входа в macOS"))
     hidden = toggle("При автозапуске не открывать окно", action: #selector(toggleHidden))
-    stack.addArrangedSubview(row(hidden, detail: "Оставлять приложение в строке меню до ручного открытия", indent: 14))
+    stack.addArrangedSubview(row(hidden, detail: "Значок в меню виден только при работающем мониторинге", indent: 14))
     remember = toggle("Запоминать масштабирование", action: #selector(toggleRemember))
     stack.addArrangedSubview(row(remember, detail: "Восстанавливать только степень масштаба, без позиции"))
 
@@ -218,14 +266,18 @@ final class PreferencesController: NSObject {
   func refresh() {
     if let policy = try? HistoryRetention.policy(archiveDirectory) { preferences.retentionDays = policy.days }
     let status = loginService.status
-    autoStart.state = status == .enabled || status == .requiresApproval ? .on : .off
-    hidden.isEnabled = autoStart.state == .on
-    hidden.state = hidden.isEnabled && preferences.launchHidden ? .on : .off
+    if let status { lastAutoStart = status == .enabled || status == .requiresApproval ? .on : .off }
+    autoStart.state = lastAutoStart
+    autoStart.isEnabled = status != nil
+    hidden.isEnabled = status != nil && lastAutoStart == .on
+    hidden.state = lastAutoStart == .on && preferences.launchHidden ? .on : .off
     remember.state = preferences.rememberZoom ? .on : .off
     retention.integerValue = preferences.retentionDays
     retentionValue.stringValue = "\(preferences.retentionDays) дней"
     refreshArchiveSummary()
     switch status {
+    case nil:
+      errorLabel.stringValue = "Не удалось проверить автозапуск. Откройте настройки ещё раз."
     case .requiresApproval:
       errorLabel.stringValue = "Автозапуск требует подтверждения в Системных настройках → Объекты входа."
     case .notFound:

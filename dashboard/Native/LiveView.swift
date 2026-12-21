@@ -66,10 +66,22 @@ private final class EDLiveKPI: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 }
 
-struct EDLiveProcessProjection: Equatable {
+private final class EDProcessLabel {
   let pid: Int32
   let startIdentity: UInt64
   let displayName: String
+
+  init(_ process: TelemetryWireProcess) {
+    pid = process.pid
+    startIdentity = process.startIdentity
+    displayName = String(process.displayName.unicodeScalars.prefix(256))
+  }
+}
+
+struct EDLiveProcessProjection {
+  fileprivate let label: EDProcessLabel
+  var pid: Int32 { label.pid }
+  var displayName: String { label.displayName }
   let cpuPercent: Double
   let residentBytes: UInt64
 }
@@ -119,8 +131,12 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
   private let kpis: [EDLiveKPI]
   private var generation: UInt64?
   private var points: [EDLivePoint] = []
+  private var labels: [Int32: EDProcessLabel] = [:]
+  private var displayedProcesses: [EDLiveProcessProjection] = []
   private var selectedKey: (sequence: UInt64, milliseconds: Int64)?
   private var pendingRefresh = false
+  private var staged: [EDLivePoint] = []
+  private var deferredRefresh: DispatchWorkItem?
   private enum SortMetric { case cpu, ram }
   private var sortMetric = SortMetric.cpu
   private var sortAscending = false
@@ -152,11 +168,35 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
   func apply(_ batch: LiveFeedBatch) {
     let mustReset = batch.reset || generation != batch.generation
     if mustReset {
+      deferredRefresh?.cancel()
+      deferredRefresh = nil
+      staged.removeAll(keepingCapacity: true)
+      labels.removeAll(keepingCapacity: true)
       points.removeAll(keepingCapacity: true)
       selectedKey = nil
     }
     generation = batch.generation
-    merge(batch.samples.map(Self.project))
+    let incoming = batch.samples.map(project)
+    // Keep the displayed array and its chart indices together while catching up.
+    // Show reset immediately, then flush periodically even if the socket stalls.
+    if batch.hasMore && !mustReset && staged.count + incoming.count < Self.maximumSamples {
+      staged.append(contentsOf: incoming)
+      if deferredRefresh == nil {
+        let work = DispatchWorkItem { [weak self] in self?.flush([]) }
+        deferredRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+      }
+      return
+    }
+    flush(incoming)
+  }
+
+  private func flush(_ incoming: [EDLivePoint]) {
+    deferredRefresh?.cancel()
+    deferredRefresh = nil
+    merge(staged)
+    staged.removeAll(keepingCapacity: true)
+    merge(incoming)
     if let selectedKey,
       !points.contains(where: {
         $0.sequence == selectedKey.sequence && $0.milliseconds == selectedKey.milliseconds
@@ -167,13 +207,21 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
     scheduleRefresh()
   }
 
-  private static func project(_ item: TelemetryWireSequencedSample) -> EDLivePoint {
+  private func label(for process: TelemetryWireProcess) -> EDProcessLabel {
+    if let current = labels[process.pid], current.startIdentity == process.startIdentity,
+       current.displayName.utf8.elementsEqual(process.displayName.utf8) { return current }
+    // The lookup cache is disposable; older readings retain their original labels.
+    if labels.count >= 4_096 { labels.removeAll(keepingCapacity: true) }
+    let next = EDProcessLabel(process)
+    labels[process.pid] = next
+    return next
+  }
+
+  private func project(_ item: TelemetryWireSequencedSample) -> EDLivePoint {
     let sample = item.sample
-    let projectedProcesses = sample.processes.prefix(maximumProcesses).map { process in
+    let projectedProcesses = sample.processes.prefix(Self.maximumProcesses).map { process in
       EDLiveProcessProjection(
-        pid: process.pid,
-        startIdentity: process.startIdentity,
-        displayName: String(process.displayName.unicodeScalars.prefix(256)),
+        label: label(for: process),
         cpuPercent: process.cpuPercent.isFinite ? process.cpuPercent : 0,
         residentBytes: process.residentBytes)
     }
@@ -189,7 +237,7 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
       processes: projectedProcesses)
   }
 
-  private static func finite(_ value: Double?) -> Double? {
+  private func finite(_ value: Double?) -> Double? {
     guard let value, value.isFinite else { return nil }
     return value
   }
@@ -298,15 +346,17 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
     selectedKey = pinned ? (point.sequence, point.milliseconds) : nil
     updateKPI(point)
     timeLabel.stringValue = Self.clock(point.milliseconds)
+    displayedProcesses = ranked(point.processes)
     processTable.reloadData()
   }
 
-  private var displayedProcesses: [EDLiveProcessProjection] {
-    guard let selectedPoint else { return [] }
-    let sorted = selectedPoint.processes.sorted { left, right in
-      let leftValue = sortMetric == .ram ? Double(left.residentBytes) : left.cpuPercent
-      let rightValue = sortMetric == .ram ? Double(right.residentBytes) : right.cpuPercent
-      if leftValue != rightValue { return leftValue > rightValue }
+  private func ranked(_ rows: [EDLiveProcessProjection]) -> [EDLiveProcessProjection] {
+    let sorted = rows.sorted { left, right in
+      if sortMetric == .ram {
+        if left.residentBytes != right.residentBytes { return left.residentBytes > right.residentBytes }
+      } else if left.cpuPercent != right.cpuPercent {
+        return left.cpuPercent > right.cpuPercent
+      }
       return left.pid < right.pid
     }
     let top = Array(sorted.prefix(30))
@@ -351,6 +401,7 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     sortMetric = order.key == "ram" ? .ram : .cpu
     sortAscending = order.ascending
+    displayedProcesses = ranked(selectedPoint?.processes ?? [])
     tableView.reloadData()
     if tableView.numberOfRows > 0 { tableView.scrollRowToVisible(0) }
   }
@@ -392,6 +443,7 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
     content.isHidden = true
     emptyLabel.isHidden = false
     timeLabel.stringValue = ""
+    displayedProcesses.removeAll()
     processTable.reloadData()
   }
 

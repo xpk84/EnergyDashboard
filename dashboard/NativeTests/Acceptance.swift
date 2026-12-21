@@ -17,7 +17,8 @@ import AppKit
     let suite = "ed.acceptance.\(UUID().uuidString)"
     let prefs = UserDefaults(suiteName:suite)!
     defer { prefs.removePersistentDomain(forName:suite) }
-    let monitor = Dashboard(preferences:DashboardPreferences(defaults:prefs))
+    let monitor = Dashboard(
+      preferences: DashboardPreferences(defaults:prefs), terminationHandler: {})
     monitor.install()
     autoreleasepool { monitor.show() }
     monitor.liveFeed?.stop()
@@ -54,6 +55,17 @@ import AppKit
         v.layoutSubtreeIfNeeded()
         let plot = tab == 2 ? v.live.charts : v.archive.charts
         print(width, tab, plot.frame,plot.times.count)
+        if tab == 0 || tab == 1 {
+          let frame = plot.frame
+          guard frame.minX == 12, frame.minY == 110,
+                frame.maxY == v.archive.bounds.height - 8,
+                v.archive.subviews.contains(where: { panel in
+                  !panel.isHidden && panel.frame.minY == frame.minY && panel.frame.height == frame.height &&
+                    abs(panel.frame.minX - frame.maxX - 12) < 0.01 &&
+                    abs(v.archive.bounds.width - panel.frame.maxX - 12) < 0.01 &&
+                    panel.layer?.cornerRadius == 6
+                }) else { print("FAIL archive margins", width, tab, frame); exit(1) }
+        }
         guard !plot.isHiddenOrHasHiddenAncestor, plot.times.count == (tab == 2 ? count:121) else {print("FAIL plot state");exit(1)}
         if visual {
           guard v.settings.frame.maxX < v.bounds.width, v.versions.frame.minX > v.memory.frame.maxX,

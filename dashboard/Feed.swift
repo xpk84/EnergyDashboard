@@ -3,13 +3,22 @@ import Foundation
 final class Feed {
   let directory: URL
   let deliver: ([[String: String]], [String], Int) -> Void
+#if TESTING
+  static var duplicateDescriptor: ((Int32) -> Int32)?
+#endif
   init(_ directory: URL, _ deliver: @escaping ([[String: String]], [String], Int) -> Void) {
     self.directory = directory
     self.deliver = deliver
   }
   private var versions = [String: String]()
   private var folder: DispatchSourceFileSystemObject?
-  private var file: DispatchSourceFileSystemObject?
+  private struct Watch {
+    let source: DispatchSourceFileSystemObject
+    let device: Int32
+    let inode: UInt64
+  }
+  private var files = [String: Watch]()
+  private let maximumWatches = 64
   private var pending: DispatchWorkItem?
   private var running = false
   private let pattern = try! NSRegularExpression(
@@ -23,9 +32,9 @@ final class Feed {
     pending?.cancel()
     pending = nil
     folder?.cancel()
-    file?.cancel()
+    for watch in files.values { watch.source.cancel() }
     folder = nil
-    file = nil
+    files.removeAll()
     versions.removeAll()
   }
   private func schedule(_ delay: Double = 0.1) {
@@ -66,14 +75,10 @@ final class Feed {
     var changed = [[String: String]]()
     var next = [String: String]()
     var errors = 0
-    var target: String?
-    var replacement: DispatchSourceFileSystemObject?
     var retry = false
-    var targetFailed = false
     func unavailable(_ name: String) {
       errors += 1
       retry = true
-      if target == name { targetFailed = true }
       next[name] = versions[name]
     }
     for name in names {
@@ -81,17 +86,20 @@ final class Feed {
       guard fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
         if errno != ENOENT {
           unavailable(name)
-          if target == nil { target = name }
         }
         continue
       }
       guard st.st_mode & S_IFMT == S_IFREG,
         st.st_uid == getuid(), st.st_nlink == 1
       else { continue }
+      guard st.st_mode & S_IRUSR != 0 else {
+        unavailable(name)
+        continue
+      }
       let signature =
         "\(st.st_ino):\(st.st_size):\(st.st_mtimespec.tv_sec):\(st.st_mtimespec.tv_nsec)"
-      if target == nil { target = name }
-      if target != name && versions[name] == signature {
+      let watched = files[name].map { $0.device == st.st_dev && $0.inode == st.st_ino } ?? false
+      if versions[name] == signature && watched {
         next[name] = signature
         continue
       }
@@ -109,20 +117,6 @@ final class Feed {
         unavailable(name)
         continue
       }
-      // Arm before reading to avoid losing an append during initial load.
-      if target == name {
-        let copy = fcntl(fd, F_DUPFD_CLOEXEC, 0)
-        if copy >= 0 {
-          replacement = observe(copy)
-        } else {
-          errors += 1
-          retry = true
-        }
-      }
-      if versions[name] == signature && now.st_size == st.st_size {
-        next[name] = signature
-        continue
-      }
       guard now.st_size <= 8_000_000 else {
         errors += 1
         continue
@@ -136,19 +130,31 @@ final class Feed {
       }
       changed.append(["name": name, "csv": csv])
       next[name] = signature
-    }
-    // Keep the previous watcher and cached CSV when a transient read fails.
-    if let replacement {
-      if let target, next[target] != nil && !targetFailed {
-        let prior = file
-        file = replacement
-        prior?.cancel()
-      } else {
-        replacement.cancel()
+      let complete = csv.hasSuffix("\n")
+        ? csv.split(separator: "\n", omittingEmptySubsequences: true) : []
+      let terminal = complete.last?.split(separator: ",", omittingEmptySubsequences: false).dropFirst().first
+        .map(String.init).map { ["ac", "battery", "full", "stop", "ups"].contains($0) } ?? false
+      if terminal {
+        files.removeValue(forKey: name)?.source.cancel()
+      } else if !watched {
+        files.removeValue(forKey: name)?.source.cancel()
+        guard files.count < maximumWatches else { errors += 1; retry = true; continue }
+        let copy: Int32
+#if TESTING
+        copy = Self.duplicateDescriptor?(fd) ?? fcntl(fd, F_DUPFD_CLOEXEC, 0)
+#else
+        copy = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+#endif
+        if copy >= 0 {
+          files[name] = Watch(source: observe(copy), device: now.st_dev, inode: now.st_ino)
+        } else {
+          errors += 1
+          retry = true
+        }
       }
-    } else if target == nil {
-      file?.cancel()
-      file = nil
+    }
+    for name in files.keys where next[name] == nil {
+      files.removeValue(forKey: name)?.source.cancel()
     }
     if retry { schedule(1) }
     let removed = versions.keys.filter { next[$0] == nil }

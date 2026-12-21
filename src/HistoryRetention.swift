@@ -1,6 +1,9 @@
 import Foundation
 import Darwin
 
+@_silgen_name("__fcntl")
+private func directoryFcntl(_ fd: Int32, _ command: Int32, _ path: UnsafePointer<CChar>) -> Int32
+
 struct HistoryRetentionResult: Equatable, Codable {
   struct Item: Equatable, Codable {
     let name: String
@@ -24,6 +27,10 @@ enum HistoryRetention {
     let id: UUID
   }
   static let config = ".history-policy.json"
+#if TESTING
+  static var beforeClaimUnlink: ((URL) throws -> Void)?
+  static var afterClaim: ((URL) throws -> Void)?
+#endif
   static func boundedDays(_ n: Int) -> Int { min(3650, max(1, n)) }
 
   static func policy(_ directory: URL) throws -> Policy? {
@@ -102,8 +109,51 @@ enum HistoryRetention {
     })
   }
 
+  static func recoverClaims(directory: URL) throws {
+    let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+      .filter { $0.hasPrefix(".retiring-") }
+    for name in names {
+      let box = directory.appendingPathComponent(name)
+      let boxFD = open(box.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      guard boxFD >= 0 else { throw POSIXError(.EIO) }
+      var boxInfo = stat()
+      guard fstat(boxFD, &boxInfo) == 0, boxInfo.st_mode & (S_IFMT | 0o777) == S_IFDIR | 0o700,
+        boxInfo.st_uid == getuid() else { close(boxFD); throw POSIXError(.EIO) }
+      let children = try FileManager.default.contentsOfDirectory(atPath: box.path)
+      guard children.count <= 1 else { close(boxFD); throw POSIXError(.EIO) }
+      if let child = children.first {
+        let fd = openat(boxFD, child, O_RDWR | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { close(boxFD); throw POSIXError(.EIO) }
+        var opened = stat()
+        guard fstat(fd, &opened) == 0, opened.st_mode & S_IFMT == S_IFREG,
+          opened.st_uid == getuid(), opened.st_nlink == 1,
+          ftruncate(fd, 0) == 0, fsync(fd) == 0 else {
+          close(fd); close(boxFD); throw POSIXError(.EIO)
+        }
+        var named = stat()
+        guard fstatat(boxFD, child, &named, AT_SYMLINK_NOFOLLOW) == 0,
+          named.st_dev == opened.st_dev, named.st_ino == opened.st_ino else {
+          close(fd); close(boxFD); throw POSIXError(.EIO)
+        }
+#if TESTING
+        try beforeClaimUnlink?(box.appendingPathComponent(child))
+#endif
+        guard fstatat(boxFD, child, &named, AT_SYMLINK_NOFOLLOW) == 0,
+          named.st_dev == opened.st_dev, named.st_ino == opened.st_ino else {
+          close(fd); close(boxFD); throw POSIXError(.EIO)
+        }
+        let removed = child.withCString { directoryFcntl(boxFD, 57, $0) }
+        guard removed == 0 else { close(fd); close(boxFD); throw POSIXError(.EIO) }
+        close(fd)
+      }
+      close(boxFD)
+      guard rmdir(box.path) == 0 else { throw POSIXError(.EIO) }
+    }
+  }
+
   // Claim the directory entry first. Never unlink the public archive pathname.
   static func cleanup(directory: URL, approved: HistoryRetentionResult) throws -> HistoryRetentionResult {
+    try recoverClaims(directory: directory)
     var result = HistoryRetentionResult()
     for item in approved.items {
       guard !item.name.contains("/"), !item.name.contains("\0") else { continue }
@@ -111,13 +161,41 @@ enum HistoryRetention {
       guard inspect(original) == item else { continue }
       let box = directory.appendingPathComponent(".retiring-" + UUID().uuidString)
       guard mkdir(box.path, 0o700) == 0 else { throw POSIXError(.EIO) }
-      defer { rmdir(box.path) }
       let claimed = box.appendingPathComponent(item.name)
       guard renamex_np(original.path, claimed.path, UInt32(RENAME_EXCL)) == 0 else { throw POSIXError(.EIO) }
-      guard inspect(claimed) == item, unlink(claimed.path) == 0 else {
+#if TESTING
+      try afterClaim?(claimed)
+#endif
+      let fd = open(claimed.path, O_RDWR | O_NOFOLLOW | O_CLOEXEC)
+      guard fd >= 0 else { throw POSIXError(.EIO) }
+      var opened = stat()
+      guard fstat(fd, &opened) == 0, opened.st_dev == item.device, opened.st_ino == item.inode,
+        opened.st_size == item.size, opened.st_uid == getuid(), opened.st_nlink == 1,
+        ftruncate(fd, 0) == 0, fsync(fd) == 0 else {
+        close(fd)
         guard renamex_np(claimed.path, original.path, UInt32(RENAME_EXCL)) == 0 else { throw POSIXError(.EEXIST) }
         throw POSIXError(.EIO)
       }
+      let boxFD = open(box.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      var named = stat()
+      guard boxFD >= 0, fstatat(boxFD, item.name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+        named.st_dev == opened.st_dev, named.st_ino == opened.st_ino else {
+        if boxFD >= 0 { close(boxFD) }
+        close(fd)
+        throw POSIXError(.EIO)
+      }
+#if TESTING
+      try beforeClaimUnlink?(claimed)
+#endif
+      guard fstatat(boxFD, item.name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+        named.st_dev == opened.st_dev, named.st_ino == opened.st_ino else {
+        close(boxFD); close(fd); throw POSIXError(.EIO)
+      }
+      let removed = item.name.withCString { directoryFcntl(boxFD, 57, $0) }
+      guard removed == 0 else { close(boxFD); close(fd); throw POSIXError(.EIO) }
+      close(boxFD)
+      close(fd)
+      guard rmdir(box.path) == 0 else { throw POSIXError(.EIO) }
       result.items.append(item)
     }
     return result

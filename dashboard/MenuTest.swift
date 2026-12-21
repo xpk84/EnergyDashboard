@@ -2,9 +2,11 @@ import AppKit
 import ServiceManagement
 
 private final class FakeLoginService: LoginService {
-  var status: SMAppService.Status = .notRegistered
+  var status: SMAppService.Status? = .notRegistered
   var error: Error?
-  func register() throws { if let error { throw error }; status = .enabled }
+  var starts = 0
+  func startCollector() { starts += 1 }
+  func register() throws -> SMAppService.Status { if let error { throw error }; status = .enabled; return .enabled }
   func unregister() throws { if let error { throw error }; status = .notRegistered }
 }
 
@@ -13,6 +15,10 @@ private final class FakeLoginService: LoginService {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.finishLaunching()
+    guard Dashboard.activationPolicy == .regular else {
+      print("FAIL: Dashboard must use native regular application lifecycle")
+      exit(1)
+    }
     let suite = "ru.devxops.energy-dashboard.tests.\(UUID().uuidString)"
     guard let defaults = UserDefaults(suiteName: suite) else { exit(1) }
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -34,6 +40,13 @@ private final class FakeLoginService: LoginService {
       exit(1)
     }
     print("PASS: preference defaults, persistence and bounds")
+    let dashboardExecutable = URL(fileURLWithPath: "/Applications/Energy Dashboard.app/Contents/Helpers/Dashboard.app/Contents/MacOS/EnergyDashboard")
+    guard ApplicationMemorySampler.agentExecutableURL(forDashboardExecutable: dashboardExecutable).path
+      == "/Applications/Energy Dashboard.app/Contents/MacOS/EnergyDashboardAgent"
+    else {
+      print("FAIL: exact dashboard agent peer path")
+      exit(1)
+    }
     guard ApplicationMemorySampler.physicalFootprint() > 0 else { exit(1) }
     preferences.retentionDays = 5000
     guard preferences.retentionDays == 3650 else { print("FAIL: retention upper bound"); exit(1) }
@@ -45,6 +58,12 @@ private final class FakeLoginService: LoginService {
       exit(1)
     }
     print("PASS: hidden launch applies only to login launch")
+    let unavailable = OuterLoginService(intent: .viewer)
+    guard unavailable.status != .requiresApproval else {
+      print("FAIL: missing outer application is not pending consent"); exit(1)
+    }
+    guard unavailable.status == nil else { exit(1) }
+    print("PASS: unavailable startup service is not pending consent")
     let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     let archiveDirectory = here.appendingPathComponent("fixtures")
     let archiveFixture = archiveDirectory.appendingPathComponent(
@@ -63,6 +82,9 @@ private final class FakeLoginService: LoginService {
       try HistoryRetention.policy(archiveDirectory)?.days == 1,
       FileManager.default.fileExists(atPath: archiveFixture.path) else { exit(1) }
     print("PASS: cancellation and exact approved policy")
+    fakeLogin.status = nil
+    preferenceController.refresh()
+    guard preferenceController.errorMessage.contains("Не удалось проверить") else { exit(1) }
     fakeLogin.status = .notFound
     preferenceController.refresh()
     guard preferenceController.errorMessage.isEmpty else {
@@ -75,6 +97,14 @@ private final class FakeLoginService: LoginService {
       print("FAIL: login approval status")
       exit(1)
     }
+    fakeLogin.status = .enabled
+    preferences.launchHidden = true
+    preferenceController.setAutoStart(false)
+    guard !preferences.launchHidden else {
+      print("FAIL: disabling login must clear hidden preference")
+      exit(1)
+    }
+    preferences.launchHidden = true
     fakeLogin.status = .notRegistered
     fakeLogin.error = NSError(domain: "LoginTest", code: 7,
       userInfo: [NSLocalizedDescriptionKey: "synthetic login failure"])
@@ -85,21 +115,107 @@ private final class FakeLoginService: LoginService {
     }
     preferenceController.window?.close()
     print("PASS: login service status and error presentation")
-    let controller = Dashboard(preferences: preferences)
+    let enabledAgent = FakeLoginService()
+    enabledAgent.status = .enabled
+    var hiddenLoginTermination = 0
+    let hiddenLogin = Dashboard(
+      preferences: preferences, agentService: enabledAgent,
+      launchArguments: ["MenuTest"], loginLaunchProvider: { true },
+      terminationHandler: { hiddenLoginTermination += 1 })
+    hiddenLogin.applicationDidFinishLaunching(
+      Notification(name: NSApplication.didFinishLaunchingNotification))
+    guard hiddenLoginTermination == 1, hiddenLogin.window == nil, preferences.launchHidden else {
+      print("FAIL: hidden login launch must exit without changing preference")
+      exit(1)
+    }
+    print("PASS: hidden login launch exits without orphaning or preference loss")
+    var settingsLaunchTermination = 0
+    let settingsLaunch = Dashboard(
+      preferences: preferences, agentService: enabledAgent,
+      launchArguments: ["MenuTest", "--settings"], loginLaunchProvider: { true },
+      terminationHandler: { settingsLaunchTermination += 1 })
+    settingsLaunch.applicationDidFinishLaunching(
+      Notification(name: NSApplication.didFinishLaunchingNotification))
+    guard settingsLaunchTermination == 0, settingsLaunch.window?.isVisible == true,
+      settingsLaunch.settingsWindow?.isVisible == true
+    else {
+      print("FAIL: --settings must override hidden login and show both windows")
+      exit(1)
+    }
+    settingsLaunch.settingsWindow?.close()
+    settingsLaunch.window?.close()
+    guard settingsLaunchTermination == 1 else { exit(1) }
+    print("PASS: --settings startup opens settings with Dashboard")
+    guard Dashboard.openSettingsNotification.rawValue
+      == "ru.devxops.energy-dashboard.openSettings"
+    else { print("FAIL: distributed settings notification name"); exit(1) }
+    var notificationTermination = 0
+    let notified = Dashboard(
+      preferences: preferences, agentService: enabledAgent,
+      launchArguments: ["MenuTest"], loginLaunchProvider: { false },
+      terminationHandler: { notificationTermination += 1 })
+    notified.applicationDidFinishLaunching(
+      Notification(name: NSApplication.didFinishLaunchingNotification))
+    guard notified.window?.isVisible == true, notified.settingsWindow == nil else { exit(1) }
+    notified.window?.orderOut(nil)
+    for (name, visible) in [(Dashboard.loginNotification, false), (Dashboard.openDashboardNotification, true)] {
+      DistributedNotificationCenter.default().postNotificationName(
+        name, object: nil, userInfo: nil, deliverImmediately: true)
+      try await Task.sleep(nanoseconds: 150_000_000)
+      guard notified.window?.isVisible == visible else { print("FAIL: running viewer login visibility"); exit(1) }
+    }
+    print("PASS: running viewer respects hidden login and manual reopen")
+    DistributedNotificationCenter.default().postNotificationName(
+      Dashboard.openSettingsNotification, object: nil, userInfo: nil, deliverImmediately: true)
+    try await Task.sleep(nanoseconds: 100_000_000)
+    guard notified.window?.isVisible == true, notified.settingsWindow?.isVisible == true else {
+      print("FAIL: distributed notification must open settings with Dashboard")
+      exit(1)
+    }
+    notified.settingsWindow?.close()
+    notified.window?.close()
+    guard notificationTermination == 1 else { exit(1) }
+    print("PASS: distributed notification opens settings with Dashboard")
+    let pending = FakeLoginService()
+    pending.status = .requiresApproval
+    let resumed = Dashboard(preferences: preferences, agentService: pending,
+      launchArguments: ["MenuTest"], loginLaunchProvider: { false }, terminationHandler: {})
+    let delegate: NSApplicationDelegate = resumed
+    let active = Notification(name: NSApplication.didBecomeActiveNotification)
+    delegate.applicationDidBecomeActive?(active)
+    guard pending.starts == 0 else { exit(1) }
+    pending.status = .enabled
+    delegate.applicationDidBecomeActive?(active)
+    delegate.applicationDidBecomeActive?(active)
+    guard pending.starts == 1 else { print("FAIL: start once after approval on return"); exit(1) }
+    pending.status = .requiresApproval
+    delegate.applicationDidBecomeActive?(active)
+    pending.status = .notRegistered
+    delegate.applicationDidBecomeActive?(active)
+    pending.status = .enabled
+    delegate.applicationDidBecomeActive?(active)
+    guard pending.starts == 1 else { exit(1) }
+    print("PASS: start once after approval, never after cancellation")
+    let absentAgent = FakeLoginService()
+    absentAgent.status = .notFound
+    var terminationRequests = 0
+    let controller = Dashboard(
+      preferences: preferences, agentService: absentAgent,
+      terminationHandler: { terminationRequests += 1 })
     guard controller.directory.path == here.appendingPathComponent("fixtures").path else {
       print("FAIL: menu must use isolated fixtures"); exit(1)
     }
     controller.install()
-    guard let item = controller.item, let menu = item.menu, item.isVisible,
-      menu.item(at: 0)?.title == "Открыть дашборд",
-      menu.items.contains(where: { $0.title == "Настройки…" }),
-      NSApp.mainMenu?.items.first?.submenu?.items.contains(where: { $0.title == "Настройки…" }) == true
+    guard let menu = NSApp.mainMenu?.items.first?.submenu,
+      let settingsItem = menu.items.first(where: { $0.title == "Настройки…" }),
+      let serviceItem = menu.items.first(where: { $0.title == "Фоновый мониторинг…" }),
+      let revealItem = menu.items.first(where: { $0.title == "Показать CSV в Finder" }),
+      serviceItem.isEnabled, revealItem.isEnabled
     else {
-      print("FAIL: menu action")
+      print("FAIL: native menu without dashboard tray")
       exit(1)
     }
-    print("PASS: status item", menu.items.map { $0.title })
-    guard let settingsItem = menu.items.first(where: { $0.title == "Настройки…" }) else { exit(1) }
+    print("PASS: native app menu without dashboard tray", menu.items.map { $0.title })
     menu.performActionForItem(at: menu.index(of: settingsItem))
     guard controller.settingsWindow?.isVisible == true else {
       print("FAIL: settings window")
@@ -112,9 +228,9 @@ private final class FakeLoginService: LoginService {
       print("FAIL: settings archive summary")
       exit(1)
     }
-    menu.performActionForItem(at: 0)
+    controller.show()
     guard let view = controller.page, let win = controller.window, win.isVisible else {
-      print("FAIL: menu window")
+      print("FAIL: dashboard window")
       exit(1)
     }
     guard win.minSize.width == 900, win.minSize.height == 600 else {
@@ -127,6 +243,19 @@ private final class FakeLoginService: LoginService {
     print("PASS: compact layout minimum window")
     guard controller.feed != nil, controller.liveFeed != nil, controller.memoryTimer?.isValid == true,
       view.memory.stringValue.contains("МиБ") else { print("FAIL: active feeds and footprint"); exit(1) }
+    guard view.memory.stringValue.hasPrefix("Размер программы в RAM: ") else { print("FAIL: RAM label"); exit(1) }
+    guard controller.memoryTimer?.timeInterval == 10,
+          view.memory.toolTip?.contains("Agent: —\nВсего: —") == true,
+          view.memory.stringValue.contains("только Dashboard") else { print("FAIL: missing agent footprint"); exit(1) }
+    guard ApplicationMemorySampler.agentFootprint(getpid()) == 0,
+          ApplicationMemorySampler.agentFootprint(getppid()) == 0 else { print("FAIL: unrelated PID"); exit(1) }
+    view.showMemory(dashboard: 56_067_358, agent: 10_244_587)
+    guard view.memory.stringValue == "Размер программы в RAM: 63 МиБ",
+          view.memory.toolTip == "Dashboard: 53,47 МиБ\nAgent: 9,77 МиБ\nВсего: 63,24 МиБ"
+    else { print("FAIL: combined RAM tooltip"); exit(1) }
+    view.sampleMemory()
+    guard view.memory.toolTip?.contains("Agent: —\nВсего: —") == true else { exit(1) }
+    print("PASS: combined physical footprint, tooltip, missing and unrelated peers")
     controller.settingsWindow?.close()
     view.settings.performClick(nil)
     guard controller.settingsWindow?.isVisible == true else {print("FAIL: toolbar settings");exit(1)}
@@ -165,12 +294,9 @@ private final class FakeLoginService: LoginService {
     guard !view.live.isHidden else { print("FAIL: balance tab must reopen Now");exit(1) }
     win.close()
     guard controller.page == nil, controller.feed == nil, controller.liveFeed == nil,
-      controller.memoryTimer == nil, controller.window == nil else {print("FAIL: release on close");exit(1)}
-    controller.show()
-    guard controller.page !== view, controller.feed != nil else { print("FAIL: reopen");exit(1) }
-    controller.window?.close()
-    print("PASS: close, fresh native view and feed on reopen")
-    NSStatusBar.system.removeStatusItem(item)
+      controller.memoryTimer == nil, controller.window == nil, terminationRequests == 1
+    else { print("FAIL: main close must release and terminate"); exit(1) }
+    print("PASS: main close releases dashboard and requests application termination")
     exit(0)
   }
 }

@@ -40,6 +40,15 @@ private func drainMainQueue() {
   RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
 }
 
+@MainActor
+private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+  let deadline = Date().addingTimeInterval(timeout)
+  while !condition() && Date() < deadline {
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+  }
+  return condition()
+}
+
 @main
 struct LiveCheck {
   @MainActor
@@ -68,6 +77,23 @@ struct LiveCheck {
     require(status == "Локальный агент · 24 часа в RAM", "footer status is delegated to the parent")
     live.layoutSubtreeIfNeeded()
     require(abs(live.kpiStrip.frame.height - 64) < 0.5, "compact KPI strip is exactly 64 points")
+
+    let paged = EDLive(frame: NSRect(x: 0, y: 0, width: 900, height: 494))
+    var issued = 0
+    let feed = LiveFeed(request: { _ in
+      let start = issued * 64
+      issued += 1
+      return TelemetryPageResponse(generation: 77, reset: start == 0,
+        samples: LiveFixture.batch(start: start, count: 64).samples, hasMore: issued < 12)
+    }, pollDelay: 10) { paged.apply($0) }
+    feed.start()
+    let deadline = Date().addingTimeInterval(3)
+    while paged.charts.times.count < 768 && Date() < deadline { drainMainQueue() }
+    feed.stop()
+    print("PROJECTIONS", paged.charts.displayCount)
+    require(paged.sampleCount == 768 && paged.charts.times.count == 768,
+            "all serial pages reach the chart")
+    require(paged.charts.displayCount <= 2, "avoid rebuilding history for every socket page")
 
     let selected = EDLive(frame: NSRect(x: 0, y: 0, width: 900, height: 494))
     let many = (0..<35).map(process)
@@ -253,6 +279,21 @@ struct LiveCheck {
     require(boundedName.unicodeScalars.count <= 256, "process names are bounded by Unicode scalar storage")
     require(boundedCPU == "0,0", "non-finite process CPU is normalized before sorting and display")
 
+    let precise = EDLive(frame: NSRect(x: 0, y: 0, width: 900, height: 494))
+    let closeBytes = (0...1).map { offset in
+      TelemetryWireProcess(pid: Int32(offset + 1), startIdentity: 1,
+        displayName: "row-\(offset)", cpuPercent: 1, residentBytes: (UInt64(1) << 54) + UInt64(offset))
+    }
+    let exact = item(sequence: 1, milliseconds: 1234, watts: 1, state: .fresh,
+                     battery: 1, cpu: 1, processes: closeBytes)
+    precise.apply(LiveFeedBatch(generation: 1, reset: true, samples: [exact]))
+    drainMainQueue()
+    let exactTable = precise.processTable
+    exactTable.sortDescriptors = [NSSortDescriptor(key: "ram", ascending: false)]
+    let leader = exactTable.delegate?.tableView?(exactTable, viewFor: exactTable.tableColumns[0], row: 0) as? NSTextField
+    require(leader?.stringValue == "row-1", "RAM ordering keeps all UInt64 bits")
+    require(MemoryLayout<EDLiveProcessProjection>.stride <= 24, "compact viewer readings fit 24 bytes")
+
     let full = EDLive(frame: NSRect(x: 0, y: 0, width: 900, height: 494))
     for start in stride(from: 0, to: 8_640, by: 256) {
       full.apply(LiveFixture.batch(start: start, count: min(256, 8_640 - start)))
@@ -269,6 +310,32 @@ struct LiveCheck {
     drainMainQueue()
     require(full.sampleCount == 8_640 && full.selectedSequence == 8_641, "history evicts only beyond 8640 while following latest")
     require(full.kpiValues[3] == "60", "RAM projection caps each process snapshot at 60")
+
+    let staged = EDLive(frame: NSRect(x: 0, y: 0, width: 900, height: 494))
+    staged.apply(LiveFeedBatch(generation: 2, reset: true, samples: [first], hasMore: true))
+    drainMainQueue()
+    staged.apply(LiveFeedBatch(generation: 2, reset: false, samples: [second], hasMore: true))
+    require(waitUntil(timeout: 1.5) { staged.charts.times.count == 2 },
+            "stalled transfer reveals the last received page")
+    staged.apply(LiveFeedBatch(generation: 2, reset: false, samples: [pinned], hasMore: true))
+    staged.apply(LiveFeedBatch(generation: 3, reset: true, samples: []))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+    require(staged.sampleCount == 0 && staged.processTable.numberOfRows == 0 && staged.charts.times.isEmpty,
+            "generation reset drops staged samples and cached rows")
+    let renamed = TelemetryWireProcess(pid: 11, startIdentity: 101, displayName: "changed",
+                                       cpuPercent: 99, residentBytes: 123)
+    let changed = item(sequence: 3, milliseconds: 1_800_000_020_000, watts: 1, state: .fresh,
+                       battery: 1, cpu: 1, processes: [renamed])
+    staged.apply(LiveFeedBatch(generation: 4, reset: true, samples: [first, changed]))
+    drainMainQueue()
+    let names = staged.processTable
+    func title(_ index: Int) -> String? {
+      (names.delegate?.tableView?(names, viewFor: names.tableColumns[0], row: index) as? NSTextField)?.stringValue
+    }
+    staged.charts.togglePin(index: 0)
+    require(title(1) == "Процесс 1", "older timestamp retains the original process name")
+    staged.charts.handleKey("End")
+    require(title(0) == "changed", "moving the cursor replaces the visible ranking")
 
     let fixture = LiveFixture.batch(start: 10, count: 3)
     require(fixture.samples.map(\.sequence) == [11, 12, 13], "full-day fixture sequences start at start plus one")

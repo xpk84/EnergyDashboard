@@ -232,8 +232,9 @@ final class EDChartPlotView: NSView {
       let multiplier = exp(-Double(max(-120, min(120, event.scrollingDeltaY))) * 0.006)
       surface.applyZoom(multiplier: multiplier, anchor: time(at: point.x), userInitiated: true)
     } else {
+      // Moving the plot right reveals earlier times, just like mouse dragging.
       let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
-        ? event.scrollingDeltaX : event.scrollingDeltaY
+        ? -event.scrollingDeltaX : event.scrollingDeltaY
       let span = surface.visibleRange.upperBound - surface.visibleRange.lowerBound
       let timeWidth = max(1, chartRect.insetBy(dx: min(4, chartRect.width / 4), dy: 0).width)
       surface.pan(seconds: Double(delta / timeWidth) * span, userInitiated: true)
