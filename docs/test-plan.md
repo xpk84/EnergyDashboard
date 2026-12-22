@@ -1,5 +1,9 @@
 # Energy Dashboard 0.6.0
 
+## Monitoring control gates
+
+Run the MenuTest harness from `dashboard/test.sh` with isolated defaults and a fake service. Exercise the warning action, consent/cancel, stop, approval, unavailable status, loss and recovery of live IPC, independent viewer login, language rebuild, and hit testing across all modes at 900, 1090 and 1140 pt. Test both languages. Verify resources with `python3 tests/localization-resource-test.py .`, compile the production viewer via `bash packaging/build.sh "$out"` with a fresh absolute output directory and verify SHA256SUMS. A synthetic approval is not OS approval.
+
 ## Localization gates
 
 1. Resource RED/GREEN: require complete `en.lproj` and `ru.lproj` packs; parse `.strings`/`.stringsdict`; reject duplicate or missing keys and mismatched printf placeholders.

@@ -267,6 +267,98 @@ private final class FakeLoginService: LoginService {
       print("FAIL: no native dashboard mode selector");exit(1)
     }
     print("PASS: compact layout minimum window")
+    func visibleControls(_ root: NSView) -> [NSView] {
+      guard !root.isHidden else { return [] }
+      return [root] + root.subviews.flatMap { visibleControls($0) }
+    }
+    view.receive(LiveFeedBatch(generation: 0, reset: false, samples: [], connected: false))
+    let controls = visibleControls(view)
+    guard controls.compactMap({ $0 as? NSTextField }).contains(where: {
+      $0.stringValue == "Фоновый агент отключён. Запись данных не ведётся."
+    }), let enable = controls.compactMap({ $0 as? NSButton }).first(where: {
+      $0.title == "Включить мониторинг"
+    }), enable.target === controller, enable.action == serviceItem.action else {
+      print("FAIL: disabled agent needs visible recording warning and enable action"); exit(1)
+    }
+    print("PASS: recording warning and monitoring action")
+    guard let general = controller.settingsWindow?.contentView else { exit(1) }
+    func hasStatus(_ value: String) -> Bool {
+      visibleControls(general).compactMap { $0 as? NSTextField }.contains { $0.stringValue == value }
+    }
+    guard let monitor = visibleControls(general).compactMap({ $0 as? NSSwitch }).first(where: {
+      $0.toolTip == "Фоновый мониторинг"
+    }), monitor.state == .off, monitor.isEnabled, hasStatus("Агент остановлен") else {
+      print("FAIL: missing monitoring switch or agent status in General"); exit(1)
+    }
+    absentAgent.status = .enabled
+    controller.applicationDidBecomeActive(active)
+    guard monitor.state == .on, hasStatus("Нет связи с агентом"), enable.isHidden else {
+      print("FAIL: login registration alone must not indicate recording"); exit(1)
+    }
+    view.receive(LiveFeedBatch(generation: 1, reset: true, samples: [], connected: true))
+    guard hasStatus("Агент работает"), enable.isHidden else { exit(1) }
+    view.receive(LiveFeedBatch(generation: 0, reset: false, samples: [], connected: false))
+    guard hasStatus("Нет связи с агентом") else { exit(1) }
+    absentAgent.status = nil
+    controller.applicationDidBecomeActive(active)
+    guard !monitor.isEnabled, hasStatus("Статус мониторинга недоступен") else { exit(1) }
+    absentAgent.status = .requiresApproval
+    controller.applicationDidBecomeActive(active)
+    guard monitor.isEnabled, hasStatus("Требуется разрешение macOS"), !enable.isHidden else { exit(1) }
+    absentAgent.status = .notRegistered
+    controller.applicationDidBecomeActive(active)
+    guard absentAgent.starts == 0, monitor.state == .off, hasStatus("Агент остановлен") else { exit(1) }
+    print("PASS: monitoring setting, approval, unavailable and actual live connection")
+    view.tabs.selectedSegment = 2
+    view.switchTab()
+    guard visibleControls(view.live).contains(where: {
+      ($0 as? NSTextField)?.stringValue == "Нет данных в реальном времени"
+    }) else { print("FAIL: no indefinite waiting while monitoring is disabled"); exit(1) }
+
+    view.tabs.selectedSegment = 0
+    view.switchTab()
+    let input = try FileManager.default.contentsOfDirectory(at: archiveDirectory, includingPropertiesForKeys: nil)
+      .first { $0.lastPathComponent.hasSuffix("_00000001.csv") }!
+    view.history([["name": input.lastPathComponent, "csv": try String(contentsOf: input, encoding: .utf8)]], [], 0, true)
+    let rows = visibleControls(view.archive).compactMap { ($0 as? NSButton)?.title }
+    guard rows.contains(where: { $0.contains("не закрыта") }), !rows.contains(where: { $0.contains("идёт запись") }) else {
+      print("FAIL: an unfinished CSV is not evidence of recording while offline"); exit(1)
+    }
+    print("PASS: unfinished archive row does not claim active recording")
+    // Exercise the real alert and its target/action wiring, without touching Service Management.
+    func choose(_ response: NSApplication.ModalResponse, perform: () -> Void) {
+      let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
+        MainActor.assumeIsolated { NSApp.stopModal(withCode: response) }
+      }
+      RunLoop.main.add(timer, forMode: .modalPanel)
+      perform()
+      guard !timer.isValid else { print("FAIL: no consent dialog"); exit(1) }
+    }
+    let viewerLogin = visibleControls(general).compactMap { $0 as? NSSwitch }.first {
+      $0.toolTip == "Запускать Dashboard при входе"
+    }!
+    let loginBefore = viewerLogin.state
+    let hiddenBefore = preferences.launchHidden
+    choose(.alertSecondButtonReturn) { enable.performClick(nil) }
+    guard absentAgent.starts == 0, monitor.state == .off, !enable.isHidden else { exit(1) }
+    choose(.alertFirstButtonReturn) { monitor.performClick(nil) }
+    guard absentAgent.starts == 1, monitor.state == .on, enable.isHidden,
+          hasStatus("Нет связи с агентом") else { print("FAIL: consent did not update monitoring"); exit(1) }
+    choose(.alertSecondButtonReturn) { monitor.performClick(nil) }
+    guard monitor.state == .on, absentAgent.status == .enabled else { exit(1) }
+    choose(.alertFirstButtonReturn) { monitor.performClick(nil) }
+    guard monitor.state == .off, !enable.isHidden, absentAgent.starts == 1,
+          viewerLogin.state == loginBefore, preferences.launchHidden == hiddenBefore else { exit(1) }
+    print("PASS: native consent, cancel, stop and independent login controls")
+    absentAgent.status = .enabled
+    view.receive(LiveFeedBatch(generation: 2, reset: true, samples: [], connected: true))
+    guard monitor.state == .on, hasStatus("Агент работает") else {
+      print("FAIL: reconnect did not refresh the monitoring switch"); exit(1)
+    }
+    absentAgent.status = .notRegistered
+    view.receive(LiveFeedBatch(generation: 0, reset: false, samples: [], connected: false))
+    guard monitor.state == .off, hasStatus("Агент остановлен") else { exit(1) }
+
     guard controller.feed != nil, controller.liveFeed != nil, controller.memoryTimer?.isValid == true,
       view.memory.stringValue.contains("МиБ") else { print("FAIL: active feeds and footprint"); exit(1) }
     guard view.memory.stringValue.hasPrefix("Размер программы в RAM: ") else { print("FAIL: RAM label"); exit(1) }
@@ -318,7 +410,49 @@ private final class FakeLoginService: LoginService {
     view.tabs.selectedSegment = 2
     view.switchTab()
     guard !view.live.isHidden else { print("FAIL: balance tab must reopen Now");exit(1) }
-    win.close()
+    for language in ["ru", "en"] {
+      controller.showSettings()
+      controller.settings.setLanguage(language)
+      guard let shell = controller.page, let window = controller.window,
+            let pane = controller.settingsWindow?.contentView else { exit(1) }
+      pane.layoutSubtreeIfNeeded()
+      let action = shell.monitorAction
+      let localized = visibleControls(pane)
+      guard let toggle = localized.compactMap({ $0 as? NSSwitch }).first(where: {
+        $0.toolTip == L10n.text("dashboard.monitoring.title")
+      }), toggle.isEnabled, toggle.state == .off,
+        localized.contains(where: { ($0 as? NSTextField)?.stringValue == L10n.text("monitor.stopped") }),
+        pane.bounds.contains(toggle.convert(toggle.bounds, to: pane)),
+        action.title == L10n.text("monitor.enable"), !action.isHidden else {
+        print("FAIL: localized General controls", language); exit(1)
+      }
+      for width in [900, 1090, 1140, 900] {
+        window.setContentSize(NSSize(width: width, height: 568))
+        for tab in 0...3 {
+          shell.tabs.selectedSegment = min(2, tab)
+          shell.switchTab()
+          if tab >= 2 { shell.balance.selectedSegment = tab - 2; shell.switchBalance() }
+          shell.layoutSubtreeIfNeeded()
+          guard let notice = shell.subviews.compactMap({ $0 as? NSTextField }).first(where: {
+            $0.stringValue == L10n.text("monitor.offNotice") && !$0.isHidden
+          }), notice.intrinsicContentSize.width <= notice.bounds.width,
+            notice.frame.maxX < action.frame.minX, action.frame.maxX <= shell.bounds.width,
+            action.frame.maxY <= shell.live.frame.minY, action.frame.maxY <= shell.archive.frame.minY,
+            shell.hitTest(action.convert(NSPoint(x: action.bounds.midX, y: action.bounds.midY), to: shell.superview)) === action
+          else { print("FAIL: unreachable warning", language, width, tab); exit(1) }
+        }
+      }
+      if CommandLine.arguments.contains("--visual") {
+        for (name, root) in [("general", pane), ("dashboard", shell as NSView)] {
+          let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
+          root.cacheDisplay(in: root.bounds, to: rep)
+          try rep.representation(using: .png, properties: [:])!.write(to:
+            here.appendingPathComponent("\(name)-\(language).png"))
+        }
+      }
+      print("PASS: monitoring controls and warning hit tests in all modes", language)
+    }
+    controller.window?.close()
     guard controller.page == nil, controller.feed == nil, controller.liveFeed == nil,
       controller.memoryTimer == nil, controller.window == nil, terminationRequests == 1
     else { print("FAIL: main close must release and terminate"); exit(1) }

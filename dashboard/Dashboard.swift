@@ -22,6 +22,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
   let preferences: DashboardPreferences
   private let agentService: LoginService
   private var awaitingMonitorApproval = false
+  private var connected: Bool?
   private let launchArguments: [String]
   private let loginLaunchProvider: @MainActor () -> Bool
   private let terminationHandler: @MainActor () -> Void
@@ -40,6 +41,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     self.loginLaunchProvider = loginLaunchProvider
     self.terminationHandler = terminationHandler
     super.init()
+    settings.onMonitoringRequested = { [weak self] in self?.manageAgent() }
     settings.onRememberZoomChanged = { [weak self] _, _ in
       self?.page?.applyPreferences()
     }
@@ -54,13 +56,30 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
-    guard let status = agentService.status else { return }
+    let current = agentService.status
+    displayMonitoring(current)
+    guard let status = current else { return }
     let approved = awaitingMonitorApproval && status == .enabled
     awaitingMonitorApproval = status == .requiresApproval
     if approved { agentService.startCollector() }
   }
 
+  private func displayMonitoring(_ status: SMAppService.Status?) {
+    let state = MonitoringState(status: status, connected: connected)
+    settings.monitoringState = state
+    if connected == true {
+      page?.showMonitoringNotice(nil, action: nil)
+    } else if state.disabled {
+      page?.showMonitoringNotice(L10n.text("monitor.offNotice"), action: L10n.text("monitor.enable"))
+    } else if status == .requiresApproval {
+      page?.showMonitoringNotice(L10n.text("monitor.approval"), action: L10n.text("dashboard.monitoring.title"))
+    } else {
+      page?.showMonitoringNotice(connected == false ? L10n.text("monitor.disconnected") : nil, action: nil)
+    }
+  }
+
   @objc private func manageAgent() {
+    defer { displayMonitoring(agentService.status) }
     let dialog = NSAlert()
     dialog.messageText = L10n.text("dashboard.monitoring.title")
     guard let status = agentService.status else {
@@ -79,7 +98,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     dialog.addButton(withTitle: L10n.text("common.cancel"))
     if pending { dialog.addButton(withTitle: L10n.text("dashboard.monitoring.unregister")) }
     let response = dialog.runModal()
-    guard response != .alertSecondButtonReturn else { return }
+    guard response == .alertFirstButtonReturn || (pending && response == .alertThirdButtonReturn) else { return }
     do {
       if enabled || response == .alertThirdButtonReturn {
         try agentService.unregister()
@@ -221,7 +240,10 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: directory.path)
   }
   @objc func quit() { NSApp.terminate(nil) }
-  @objc func showSettings() { settings.show() }
+  @objc func showSettings() {
+    displayMonitoring(agentService.status)
+    settings.show()
+  }
   @objc func show() {
     if let window {
       window.deminiaturize(nil)
@@ -243,7 +265,17 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let view = DashboardView(frame: frame, preferences: preferences)
     view.settings.target = self
     view.settings.action = #selector(showSettings)
+    view.monitorAction.target = self
+    view.monitorAction.action = #selector(manageAgent)
+    view.onConnectionChanged = { [weak self, weak view] value in
+      guard let self, self.page === view else { return }
+      let transitioned = self.connected != nil
+      self.connected = value
+      self.displayMonitoring(transitioned ? self.agentService.status : self.settings.monitoringState.status)
+    }
     page = view
+    connected = nil
+    displayMonitoring(agentService.status)
     win.contentView = view
     win.center()
     win.makeKeyAndOrderFront(nil)

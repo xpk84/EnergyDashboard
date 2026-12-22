@@ -21,7 +21,9 @@ Energy Dashboard requires macOS 14 or newer. The release is ad-hoc signed, not A
 1. Download `EnergyDashboard-0.7.2.dmg` for a Universal 2 build, or the smaller architecture-specific image.
 2. Verify it against the published `SHA256SUMS` file.
 3. Open the image, drag **Energy Dashboard** to **Applications**, eject the image, and launch the installed copy.
-4. Choose **Enable** to allow background monitoring, or **Cancel** to use the archive-only viewer. You can change this later through **Background Monitoring…**. macOS may require approval in System Settings → General → Login Items.
+4. Choose **Enable** to allow background monitoring, or **Cancel** to use the archive-only viewer. You can change this later through **Settings → General → Background Monitoring** or the **Background Monitoring…** menu item. macOS may require approval in System Settings → General → Login Items.
+
+When monitoring is off, **Enable monitoring** opens the same consent dialog in every view. The switch is independent of **Launch Dashboard at login**. The status below it reflects the live connection: a disconnected agent is not proof that recording stopped. An unfinished CSV has no closing event; it does not prove that the agent is running.
 
 Do not replace the application while its collector is running. Preserving live RAM history during an upgrade requires a coordinated handoff rather than a Finder overwrite.
 
@@ -36,4 +38,4 @@ The native Swift/AppKit viewer talks to a per-user Swift/C agent through a local
 
 ## Remove
 
-Disable **Launch at login** in Settings, stop the agent through **Background Monitoring… → Stop**, quit Energy Dashboard from the menu bar, and move the application to Trash. The archive at `~/Library/Application Support/Energy Dashboard/` remains on disk; back up any CSV sessions you need before deleting it separately.
+Disable **Launch Dashboard at login** in Settings, stop the agent through **Background Monitoring… → Stop**, quit Energy Dashboard from the menu bar, and move the application to Trash. The archive at `~/Library/Application Support/Energy Dashboard/` remains on disk; back up any CSV sessions you need before deleting it separately.

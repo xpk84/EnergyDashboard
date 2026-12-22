@@ -379,6 +379,9 @@ private enum EDArchiveParser {
   private var range = 0
   private var feedErrors = 0
   private var batteryActive = false
+  var agentConnected = false {
+    didSet { if oldValue != agentConnected { emitStatus() } }
+  }
   private var compareVisible = false
   private var displayedPoints: [EDArchivePoint] = []
 
@@ -904,7 +907,7 @@ private enum EDArchiveParser {
         integer(item.points.last?.ui),
         duration(item.stop - item.start),
         measurementCount(item.points.count),
-        L10n.text(item.closed ? "archive.state.complete" : "archive.state.recording")
+        L10n.text(item.closed ? "archive.state.complete" : "archive.state.unfinished")
       )
       let button = NSButton(title: title, target: self, action: #selector(selectFromList(_:)))
       button.tag = index
@@ -1065,7 +1068,7 @@ private enum EDArchiveParser {
     if unread > 0 { pieces.append(L10n.format("archive.status.unreadCount", unread)) }
     if let current = currentSession() {
       pieces.append(measurementCount(current.points.count))
-      if batteryActive, displayedMode == 0, current.name == discharges.first?.name, !current.closed {
+      if agentConnected, batteryActive, displayedMode == 0, current.name == discharges.first?.name, !current.closed {
         pieces.append(L10n.text("archive.state.recording"))
       }
     }

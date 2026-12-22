@@ -1,5 +1,11 @@
 # Energy Dashboard 0.6.0
 
+## Background monitoring controls
+
+- [x] MON-step 1: a localized, actionable warning in every mode when monitoring is off. Distinguish missing connectivity from opt-out.
+- [x] MON-step 2: independent monitoring toggle and live agent status in General. Reuse the consent, approval and stop paths; do not change viewer login intent.
+- [x] MON-step 3: exercise the native controls with isolated fixtures and verify distribution builds. Stop on misleading state, clipping, consent or lifecycle regressions. Installation and publication are separate.
+
 ## Localization milestone (next release)
 
 LOC-step 1 [~]: introduce repository-owned language packs with English as the explicit default and Russian as the first translation. The runtime must discover every bundled `*.lproj` directory, so a community pull request can add `localization/<language>.lproj/Localizable.strings` without Swift or build-script changes.

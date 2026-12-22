@@ -96,11 +96,36 @@ final class DashboardPreferences {
   }
 }
 
+// Registration controls the switch. Only a response from the live feed proves liveness.
+struct MonitoringState {
+  var status: SMAppService.Status?
+  var connected: Bool?
+
+  var requested: Bool { status == .enabled || status == .requiresApproval }
+  var disabled: Bool { status == .notFound || status == .notRegistered }
+  var label: String {
+    if connected == true { return L10n.text("monitor.running") }
+    if status == nil { return L10n.text("monitor.unknown") }
+    if status == .requiresApproval { return L10n.text("monitor.pending") }
+    if disabled { return L10n.text("monitor.stopped") }
+    return L10n.text(connected == false ? "monitor.offline" : "monitor.checking")
+  }
+  var color: NSColor {
+    if connected == true { return .systemGreen }
+    if disabled { return .systemRed }
+    return .systemOrange
+  }
+}
+
 @MainActor
 final class PreferencesController: NSObject {
   private let preferences: DashboardPreferences
   private let loginService: LoginService
   private let archiveDirectory: URL
+  private var monitoring: NSSwitch!
+  private var agentStatus: NSTextField!
+  var onMonitoringRequested: (() -> Void)?
+  var monitoringState = MonitoringState() { didSet { renderMonitoring() } }
   private var autoStart: NSSwitch!
   private var lastAutoStart: NSControl.StateValue = .off
   private var hidden: NSSwitch!
@@ -170,7 +195,7 @@ final class PreferencesController: NSObject {
 
   private func buildWindow() {
     let win = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 570, height: 446),
+      contentRect: NSRect(x: 0, y: 0, width: 570, height: 495),
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
     win.title = L10n.text("settings.title")
     win.isReleasedWhenClosed = false
@@ -208,6 +233,12 @@ final class PreferencesController: NSObject {
     stack.addArrangedSubview(row(
       title: L10n.text("settings.language"), detail: L10n.text("settings.language.detail"),
       control: language))
+
+    monitoring = toggle(L10n.text("dashboard.monitoring.title"), action: #selector(toggleMonitoring))
+    agentStatus = label("", secondary: true)
+    stack.addArrangedSubview(row(title: L10n.text("dashboard.monitoring.title"),
+                                 detail: agentStatus, control: monitoring))
+    renderMonitoring()
 
     autoStart = toggle(L10n.text("settings.autostart"), action: #selector(toggleAutoStart))
     stack.addArrangedSubview(row(
@@ -293,7 +324,11 @@ final class PreferencesController: NSObject {
   }
 
   private func row(title: String, detail: String, control: NSView, indent: CGFloat = 0) -> NSView {
-    let copy = NSStackView(views: [label(title), label(detail, secondary: true)])
+    row(title: title, detail: label(detail, secondary: true), control: control, indent: indent)
+  }
+
+  private func row(title: String, detail: NSTextField, control: NSView, indent: CGFloat = 0) -> NSView {
+    let copy = NSStackView(views: [label(title), detail])
     copy.orientation = .vertical
     copy.alignment = .leading
     copy.spacing = 2
@@ -329,6 +364,21 @@ final class PreferencesController: NSObject {
     default:
       errorLabel.stringValue = ""
     }
+  }
+
+  private func renderMonitoring() {
+    guard let monitoring else { return }
+    monitoring.state = monitoringState.requested ? .on : .off
+    monitoring.isEnabled = monitoringState.status != nil && onMonitoringRequested != nil
+    agentStatus.stringValue = monitoringState.label
+    agentStatus.textColor = monitoringState.color
+    monitoring.setAccessibilityHelp(monitoringState.label)
+  }
+
+  @objc private func toggleMonitoring() {
+    // Do not anticipate consent or a successful registration.
+    renderMonitoring()
+    onMonitoringRequested?()
   }
 
   @objc private func toggleAutoStart() {

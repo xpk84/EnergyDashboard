@@ -75,6 +75,7 @@
 "archive.state.complete" = "complete";
 "archive.state.noCompletionMarker" = "No completion marker";
 "archive.state.paused" = "Paused";
+"archive.state.unfinished" = "unfinished";
 "archive.state.recording" = "recording";
 "archive.state.recordingComplete" = "Recording complete";
 "archive.state.sleeping" = "Sleeping";
@@ -133,6 +134,7 @@
 "live.chart.line.macBookInput" = "MacBook input";
 "live.chart.power.title" = "Power · W";
 "live.chart.temperature.title" = "Temperature · °C";
+"live.empty.offline" = "No live data available";
 "live.empty.waiting" = "Waiting for live data…";
 "live.footer.status" = "Local agent · 24 hours in RAM";
 "live.kpi.battery" = "Battery";
@@ -162,7 +164,17 @@
 "nav.energyBalance" = "Energy Balance";
 "settings.archive.summary" = "Current: %@ · %@   Older than limit: %@ · %@";
 "settings.archive.unavailable" = "Archive unavailable";
-"settings.autostart" = "Enable launch at login";
+"monitor.approval" = "Background monitoring needs approval in System Settings.";
+"monitor.disconnected" = "Agent disconnected. Recording status is unknown.";
+"monitor.enable" = "Enable monitoring";
+"monitor.offNotice" = "Background monitoring is off. No new data is being recorded.";
+"monitor.checking" = "Checking connection…";
+"monitor.offline" = "Agent disconnected";
+"monitor.pending" = "Needs macOS approval";
+"monitor.running" = "Agent running";
+"monitor.stopped" = "Agent stopped";
+"monitor.unknown" = "Monitoring status unavailable";
+"settings.autostart" = "Launch Dashboard at login";
 "settings.autostart.detail" = "Launch Energy Dashboard after signing in to macOS";
 "settings.closedSessions.few" = "%@ closed sessions";
 "settings.closedSessions.many" = "%@ closed sessions";

@@ -56,6 +56,10 @@ import AppKit
     trackingMode: .selectOne, target: nil, action: nil)
   let balance = BalanceTabs(frame: .zero)
   let settings = NSButton(title: L10n.text("shell.settings"), target: nil, action: nil)
+  private let warning = NSTextField(labelWithString: "")
+  let monitorAction = NSButton(title: "", target: nil, action: nil)
+  var onConnectionChanged: ((Bool) -> Void)?
+  private var connected: Bool?
   let reset = NSButton(title: L10n.text("shell.reset"), target: nil, action: nil)
   private let minus = NSButton(title: "−", target: nil, action: nil)
   private let plus = NSButton(title: "+", target: nil, action: nil)
@@ -80,6 +84,12 @@ import AppKit
     for view: NSView in [archive, live, tabs, balance, minus, scale, plus, reset, settings, status, memory, versions] {
       addSubview(view)
     }
+    warning.textColor = .systemOrange
+    warning.font = .systemFont(ofSize: 13, weight: .medium)
+    warning.isHidden = true
+    monitorAction.isHidden = true
+    addSubview(warning)
+    addSubview(monitorAction)
     for control: NSControl in [tabs, balance, minus, plus, reset, settings] {
       control.target = self
       control.controlSize = .small
@@ -112,6 +122,16 @@ import AppKit
   }
   required init?(coder: NSCoder) { nil }
 
+  func showMonitoringNotice(_ message: String?, action: String?) {
+    live.showLiveAvailability(message == nil)
+    warning.stringValue = message ?? ""
+    warning.isHidden = message == nil
+    monitorAction.title = action ?? ""
+    monitorAction.isHidden = action == nil
+    updateStatus()
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
     let width = bounds.width
@@ -123,7 +143,13 @@ import AppKit
       control.frame = NSRect(x: right, y: control === scale ? 16 : 10, width: CGFloat(size), height: control === scale ? 17 : 28)
       right -= 5
     }
-    let pane = NSRect(x: 0, y: 48, width: width, height: max(0,bounds.height-74))
+    let top: CGFloat = warning.isHidden ? 48 : 84
+    if !warning.isHidden {
+      let buttonWidth = monitorAction.isHidden ? 0 : ceil(monitorAction.fittingSize.width) + 12
+      monitorAction.frame = NSRect(x: width-12-buttonWidth, y: 44, width: buttonWidth, height: 30)
+      warning.frame = NSRect(x: 14, y: 50, width: max(0,width-38-buttonWidth), height: 20)
+    }
+    let pane = NSRect(x: 0, y: top, width: width, height: max(0,bounds.height-top-26))
     archive.frame = pane
     live.frame = pane
     right = width-12
@@ -145,6 +171,11 @@ import AppKit
     updateScale(charts.degree)
   }
   func receive(_ batch: LiveFeedBatch) {
+    if connected != batch.connected {
+      connected = batch.connected
+      archive.agentConnected = batch.connected
+      onConnectionChanged?(batch.connected)
+    }
     // The last pre-SemVer collector identifies itself as 2.3.
     let version = batch.agentVersion == "2.3" ? "0.2.3" : batch.agentVersion
     agent = batch.connected ? (version ?? L10n.text("common.unavailable")) : L10n.text("shell.status.disconnected")
@@ -179,7 +210,7 @@ import AppKit
     needsLayout = true
   }
   private func updateStatus() {
-    status.stringValue = live.isHidden ? archiveText : liveText
+    status.stringValue = live.isHidden ? archiveText : (warning.isHidden ? liveText : L10n.text("monitor.offline"))
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? L10n.text("common.unavailable")
     let text = L10n.format("shell.version.summary", version, agent)
     if versions.stringValue != text { versions.stringValue = text; needsLayout = true }

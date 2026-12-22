@@ -75,6 +75,7 @@
 "archive.state.complete" = "завершена";
 "archive.state.noCompletionMarker" = "Нет метки завершения";
 "archive.state.paused" = "Пауза";
+"archive.state.unfinished" = "не закрыта";
 "archive.state.recording" = "идёт запись";
 "archive.state.recordingComplete" = "Запись завершена";
 "archive.state.sleeping" = "Сон";
@@ -133,6 +134,7 @@
 "live.chart.line.macBookInput" = "Вход MacBook";
 "live.chart.power.title" = "Мощность · Вт";
 "live.chart.temperature.title" = "Температура · °C";
+"live.empty.offline" = "Нет данных в реальном времени";
 "live.empty.waiting" = "Ожидание оперативных данных…";
 "live.footer.status" = "Локальный агент · 24 часа в RAM";
 "live.kpi.battery" = "Аккумулятор";
@@ -162,7 +164,17 @@
 "nav.energyBalance" = "Энергобаланс";
 "settings.archive.summary" = "Сейчас: %@ · %@   Старше срока: %@ · %@";
 "settings.archive.unavailable" = "Архив недоступен";
-"settings.autostart" = "Включить автозапуск";
+"monitor.approval" = "Для фонового мониторинга нужно разрешение в Системных настройках.";
+"monitor.disconnected" = "Нет связи с агентом. Неизвестно, ведётся ли запись.";
+"monitor.enable" = "Включить мониторинг";
+"monitor.offNotice" = "Фоновый агент отключён. Запись данных не ведётся.";
+"monitor.checking" = "Проверка соединения…";
+"monitor.offline" = "Нет связи с агентом";
+"monitor.pending" = "Требуется разрешение macOS";
+"monitor.running" = "Агент работает";
+"monitor.stopped" = "Агент остановлен";
+"monitor.unknown" = "Статус мониторинга недоступен";
+"settings.autostart" = "Запускать Dashboard при входе";
 "settings.autostart.detail" = "Запускать Energy Dashboard после входа в macOS";
 "settings.closedSessions.few" = "%@ закрытые сессии";
 "settings.closedSessions.many" = "%@ закрытых сессий";

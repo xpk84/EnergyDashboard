@@ -165,6 +165,10 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+  func showLiveAvailability(_ available: Bool) {
+    emptyLabel.stringValue = L10n.text(available ? "live.empty.waiting" : "live.empty.offline")
+  }
+
   func apply(_ batch: LiveFeedBatch) {
     let mustReset = batch.reset || generation != batch.generation
     if mustReset {
