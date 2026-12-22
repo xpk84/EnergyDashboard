@@ -23,8 +23,20 @@ if not required <= packs.keys():
     fail(f"required language packs are missing: {sorted(required - packs.keys())}")
 
 entry = re.compile(r'^\s*"((?:[^"\\]|\\.)+)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;\s*$')
+escape = re.compile(r'\\(?:[\\"nrt]|[0-7]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})')
 placeholder = re.compile(r'%(?:\d+\$)?(?:[-+ #0]*)(?:\d+|\*)?(?:\.\d+|\.\*)?(?:hh|h|ll|l|q|z|t|j)?[@diuoxXfFeEgGaAcCsSp]')
 directive = re.compile(r'%(?:%|(?:\d+\$)?(?:[-+ #0]*)(?:\d+|\*)?(?:\.\d+|\.\*)?(?:hh|h|ll|l|q|z|t|j)?[@diuoxXfFeEgGaAcCsSp])')
+
+def valid_escapes(value: str) -> bool:
+    position = 0
+    while True:
+        slash = value.find("\\", position)
+        if slash < 0:
+            return True
+        match = escape.match(value, slash)
+        if match is None:
+            return False
+        position = match.end()
 
 def load_strings(path: pathlib.Path) -> dict[str, str]:
     result = subprocess.run(["plutil", "-lint", str(path)], text=True,
@@ -41,6 +53,8 @@ def load_strings(path: pathlib.Path) -> dict[str, str]:
             fail(f"invalid .strings entry at {path}:{number}")
             raise AssertionError("unreachable")
         key, value = match.groups()
+        if not valid_escapes(key) or not valid_escapes(value):
+            fail(f"invalid Localizable.strings escape at {path}:{number}")
         if key in found:
             fail(f"duplicate key {key!r} in {path}")
         found[key] = value
