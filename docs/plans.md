@@ -1,4 +1,9 @@
-# Energy Dashboard 0.6.0
+# Energy Dashboard 0.8.0
+
+## Release 0.8.0
+
+- [x] REL-step 1: retain the accepted application code, update bundle metadata to 0.8.0/80 and document both languages.
+- [~] REL-step 2: require green CI for the exact release commit, verify all three images and publish those same files with SHA256SUMS. Stop on any mismatch. No local upgrade.
 
 ## Background monitoring controls
 
@@ -6,15 +11,15 @@
 - [x] MON-step 2: independent monitoring toggle and live agent status in General. Reuse the consent, approval and stop paths; do not change viewer login intent.
 - [x] MON-step 3: exercise the native controls with isolated fixtures and verify distribution builds. Stop on misleading state, clipping, consent or lifecycle regressions. Installation and publication are separate.
 
-## Localization milestone (next release)
+## Localization milestone (0.8.0)
 
-LOC-step 1 [~]: introduce repository-owned language packs with English as the explicit default and Russian as the first translation. The runtime must discover every bundled `*.lproj` directory, so a community pull request can add `localization/<language>.lproj/Localizable.strings` without Swift or build-script changes.
+LOC-step 1 [x]: introduce repository-owned language packs with English as the explicit default and Russian as the first translation. The runtime must discover every bundled `*.lproj` directory, so a community pull request can add a complete `localization/<language>.lproj/` pack without Swift or build-script changes.
 
-LOC-step 2 [ ]: expose a Language selector in Settings. Persist the choice in the shared Energy Dashboard preferences, update the agent menu without stopping the collector, and rebuild/reopen the viewer without losing agent RAM history. Missing keys and unsupported saved languages fall back to English.
+LOC-step 2 [x]: expose a Language selector in Settings. Persist the choice in the shared Energy Dashboard preferences, update the agent menu without stopping the collector, and rebuild/reopen the viewer without losing agent RAM history. Missing keys and unsupported saved languages fall back to English.
 
-LOC-step 3 [ ]: move every user-facing agent and Dashboard string, accessibility label, tooltip, alert, chart label and formatter template into the packs. Keep protocol values, CSV fields, bundle identifiers, socket names and CLI switches stable.
+LOC-step 3 [x]: move every user-facing agent and Dashboard string, accessibility label, tooltip, alert, chart label and formatter template into the packs. Keep protocol values, CSV fields, bundle identifiers, socket names and CLI switches stable.
 
-LOC-step 4 [ ]: package all discovered language packs into both the outer agent bundle and nested Dashboard bundle, validate key/placeholder parity in CI, rewrite `README.md` entirely in English and document how contributors add a language.
+LOC-step 4 [x]: package all discovered language packs into both the outer agent bundle and nested Dashboard bundle, validate key/placeholder parity in CI, rewrite `README.md` entirely in English and document how contributors add a language.
 
 Definition of done: English is shown on a fresh install regardless of the macOS language; English and Russian are selectable; a fixture third language is discovered and packaged without source changes; both bundles contain the same validated packs; full core/UI/package tests and Gitleaks pass. No installation, push or release is authorized by this milestone.
 

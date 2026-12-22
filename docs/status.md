@@ -1,14 +1,18 @@
-# Energy Dashboard 0.6.0
+# Energy Dashboard 0.8.0
+
+## Release candidate
+
+The user confirmed that the clean installation of the b157532 preview worked. REL-step 1 updates the package to 0.8.0 (build 80); the collector still reports its independent version 0.5.0. Next: REL-step 2, exact-commit CI and release asset verification. This does not certify Intel hardware, Apple notarization or system approval.
 
 ## Background monitoring controls
 
 MON-steps 1–2: native warning and General switch implemented. The main window, preferences and menu share one consent dialog. Registration and live connectivity are distinct. An open-ended archive row no longer implies recording. No changes to the agent, registration policy or wire protocol.
 
-MON-step 3: native controls passed against synthetic data in the macOS guest, including an isolated login service, consent/cancel, stop, disconnect/reconnect, language rebuild and hit tests. The guest Dashboard suites logged 180 PASS lines, including a real local socket test. Visual and full acceptance completed. The guest-only test copies of Live, Archive and Acceptance used isolated language defaults. Both language packs passed parity (231 keys). Local arm64, x86_64 and universal images passed build, SHA-256 and image verification. Independent review passed for the UI and localization changes. System approval and a clean first launch remain untested. No registration, installation or publishing on the working Mac.
+MON-step 3: native controls passed against synthetic data in the macOS guest, including an isolated login service, consent/cancel, stop, disconnect/reconnect, language rebuild and hit tests. The guest Dashboard suites logged 180 PASS lines, including a real local socket test. Visual and full acceptance completed. The guest-only test copies of Live, Archive and Acceptance used isolated language defaults. Both language packs passed parity (231 keys). Local arm64, x86_64 and universal images passed build, SHA-256 and image verification. Independent review passed for the UI and localization changes. These guest tests did not exercise macOS approval.
 
 ## Localization status
 
-Localization implementation is complete. Settings → General → Language discovers bundled RFC 5646 language packs, applies changes immediately, and persists the selection in shared preferences. English is the explicit first-run default and complete fallback regardless of the host language. The built-in English and Russian packs contain 219 matching keys and compatible placeholders.
+Localization implementation is complete. Settings → General → Language discovers bundled RFC 5646 language packs, applies changes immediately, and persists the selection in shared preferences. English is the explicit first-run default and complete fallback regardless of the host language. The built-in English and Russian packs contain 231 matching keys and compatible placeholders.
 
 Community languages are data-only: merge a complete `localization/<language>.lproj` pack and the normal build validates it, packages it into the outer agent and nested Dashboard bundles, and lists it in the selector. `.stringsdict` plural selection uses ICU rules, so a new language does not require Swift changes. Machine contracts remain unlocalized and the DMG background remains English.
 

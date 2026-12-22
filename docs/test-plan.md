@@ -1,4 +1,8 @@
-# Energy Dashboard 0.6.0
+# Energy Dashboard 0.8.0
+
+## Release 0.8.0 gates
+
+Require `bash test.sh` and `bash dashboard/test.sh` on the release SHA. Check the CI downloads with `shasum -a 256 -c SHA256SUMS` and `hdiutil verify` for each DMG. On read-only mounts, run `bash packaging/check.sh` with the app path and expected architectures. Require 0.8.0/80, matching English and Russian resources and valid signatures in both bundles. Check the tag target, download the published files again and compare every byte with CI.
 
 ## Monitoring control gates
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- Switch between English and Russian in Settings → General → Language without restarting the collector. Fresh installations start in English.
+- Add a community translation as a language pack. The build validates and includes it in both apps without Swift changes.
+- When monitoring is off, every view explains why data is not being recorded and offers **Enable monitoring**.
+- Manage background monitoring separately from **Launch Dashboard at login**. General shows agent connectivity and pending macOS approval.
+- Live no longer waits indefinitely when monitoring is off. An unfinished CSV alone no longer indicates active recording.
+
+## 0.7.2
+
+- Keep sessions shorter than 60 monotonic seconds in memory only. Publish eligible sessions using crash-safe CSV staging.
+- Support in-memory history transfer during coordinated upgrades.
+
 ## 0.6.0 — local preview
 
 - Run EnergyDashboardAgent 0.4.0 as the main app and open the nested Dashboard viewer on demand.

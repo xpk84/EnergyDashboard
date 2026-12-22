@@ -2,7 +2,7 @@
 
 [Russian documentation](README.ru.md) · [Build and verification](CONTRIBUTING.md) · [Add a translation](LOCALIZATION.md) · [Release notes](CHANGELOG.md) · [Privacy](SECURITY.md) · [MIT License](LICENSE)
 
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-252930) ![Apple Silicon and Intel](https://img.shields.io/badge/build-Universal_2-1364A3) ![Version 0.7.2](https://img.shields.io/badge/release-0.7.2-1364A3)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-252930) ![Apple Silicon and Intel](https://img.shields.io/badge/build-Universal_2-1364A3) ![Version 0.8.0](https://img.shields.io/badge/release-0.8.0-1364A3)
 
 **What was running when your MacBook started drawing more power?** Pick a point in the last 24 hours to inspect power, temperature, and the busiest processes at that moment. CPU and resident memory indicate activity; they do not represent watts per process.
 
@@ -10,15 +10,15 @@ Energy Dashboard compares discharge and charge sessions, explores the last 24 ho
 
 ## Languages
 
-The interface starts in English on every fresh installation. Open **Settings → Language** to switch languages immediately. English and Russian are included. A missing or incomplete selected translation falls back to English.
+The interface starts in English on every fresh installation. Open **Settings → General → Language** to switch languages immediately. English and Russian are included. A missing or incomplete selected translation falls back to English.
 
 Language packs are ordinary files under [`localization/`](localization/). Community translations can be added in a pull request without modifying Swift source or packaging scripts; see [LOCALIZATION.md](LOCALIZATION.md).
 
-## Install 0.7.2
+## Install 0.8.0
 
 Energy Dashboard requires macOS 14 or newer. The release is ad-hoc signed, not Apple-notarized, so Gatekeeper may block a downloaded build. Do not disable macOS security.
 
-1. Download `EnergyDashboard-0.7.2.dmg` for a Universal 2 build, or the smaller architecture-specific image.
+1. Download `EnergyDashboard-0.8.0.dmg` from [Releases](https://github.com/xpk84/EnergyDashboard/releases/tag/v0.8.0) for a Universal 2 build, or the smaller architecture-specific image.
 2. Verify it against the published `SHA256SUMS` file.
 3. Open the image, drag **Energy Dashboard** to **Applications**, eject the image, and launch the installed copy.
 4. Choose **Enable** to allow background monitoring, or **Cancel** to use the archive-only viewer. You can change this later through **Settings → General → Background Monitoring** or the **Background Monitoring…** menu item. macOS may require approval in System Settings → General → Login Items.
