@@ -1,5 +1,17 @@
 # Energy Dashboard 0.6.0
 
+## Localization milestone (next release)
+
+LOC-step 1 [~]: introduce repository-owned language packs with English as the explicit default and Russian as the first translation. The runtime must discover every bundled `*.lproj` directory, so a community pull request can add `localization/<language>.lproj/Localizable.strings` without Swift or build-script changes.
+
+LOC-step 2 [ ]: expose a Language selector in Settings. Persist the choice in the shared Energy Dashboard preferences, update the agent menu without stopping the collector, and rebuild/reopen the viewer without losing agent RAM history. Missing keys and unsupported saved languages fall back to English.
+
+LOC-step 3 [ ]: move every user-facing agent and Dashboard string, accessibility label, tooltip, alert, chart label and formatter template into the packs. Keep protocol values, CSV fields, bundle identifiers, socket names and CLI switches stable.
+
+LOC-step 4 [ ]: package all discovered language packs into both the outer agent bundle and nested Dashboard bundle, validate key/placeholder parity in CI, rewrite `README.md` entirely in English and document how contributors add a language.
+
+Definition of done: English is shown on a fresh install regardless of the macOS language; English and Russian are selectable; a fixture third language is discovered and packaged without source changes; both bundles contain the same validated packs; full core/UI/package tests and Gitleaks pass. No installation, push or release is authorized by this milestone.
+
 ED-step 6 [x]: agent as main app, viewer as Contents/Helpers/Dashboard.app. One opt-in mainApp registration; independent GUI-at-login choice. No LaunchAgent labels.
 
 ED-step 7 [x]: guest-only distribution lifecycle, coordinated upgrade/rollback, login, opt-out and cleanup. Not a deployment or publication gate. Stop on consent, custody or identity failure.

@@ -4,6 +4,8 @@
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>Energy Dashboard</string>
 <key>CFBundleDisplayName</key><string>Energy Dashboard</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
 <key>CFBundleIdentifier</key><string>ru.devxops.energy-dashboard</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>72</string>

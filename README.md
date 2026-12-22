@@ -1,37 +1,39 @@
 # Energy Dashboard
 
-[Русский](README.ru.md) · [Build & verification](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Privacy](SECURITY.md) · [MIT License](LICENSE)
+[Russian documentation](README.ru.md) · [Build and verification](CONTRIBUTING.md) · [Add a translation](LOCALIZATION.md) · [Release notes](CHANGELOG.md) · [Privacy](SECURITY.md) · [MIT License](LICENSE)
 
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-252930) ![Apple Silicon and Intel](https://img.shields.io/badge/build-Universal_2-1364A3) ![Preview](https://img.shields.io/badge/0.6.0-preview-B7610C)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-252930) ![Apple Silicon and Intel](https://img.shields.io/badge/build-Universal_2-1364A3) ![Version 0.7.2](https://img.shields.io/badge/release-0.7.2-1364A3)
 
-**What was running when your MacBook started drawing more power?** Pick a point in the last 24 hours to see power, temperature and the busiest processes at that moment. CPU and resident memory show activity, not watts per process.
+**What was running when your MacBook started drawing more power?** Pick a point in the last 24 hours to inspect power, temperature, and the busiest processes at that moment. CPU and resident memory indicate activity; they do not represent watts per process.
 
-![Energy balance with the CPU leaderboard](docs/screenshots/2.png)
+Energy Dashboard compares discharge and charge sessions, explores the last 24 hours of live telemetry, and reads the local CSV archive. Two-finger scrolling pans a chart, pinch gestures change its scale, and selecting CPU or RAM ranks the top 30 processes at the chosen moment. Available sensor readings depend on the Mac model.
 
-| Discharge | Charge | Session history |
-| --- | --- | --- |
-| ![Discharge](docs/screenshots/0.png) | ![Charge](docs/screenshots/1.png) | ![History](docs/screenshots/3.png) |
+## Languages
 
-Screenshots use synthetic data. The interface is currently in Russian.
+The interface starts in English on every fresh installation. Open **Settings → Language** to switch languages immediately. English and Russian are included. A missing or incomplete selected translation falls back to English.
 
-### Try the preview
+Language packs are ordinary files under [`localization/`](localization/). Community translations can be added in a pull request without modifying Swift source or packaging scripts; see [LOCALIZATION.md](LOCALIZATION.md).
 
-For a **fresh macOS 14+ account** only. The standalone collector from earlier builds is not migrated. Do not replace an existing installation. This preview is ad-hoc signed, not notarized. Gatekeeper may block downloaded builds. Prefer a local build; do not disable system security.
+## Install 0.7.2
 
-1. [Build the images](CONTRIBUTING.md). Choose `EnergyDashboard-0.6.0.dmg` for Universal 2, or a smaller `-arm64` or `-x86_64` image. Intel hardware and sensors still need validation.
-2. Open the image, drag **Energy Dashboard** to **Applications**, eject the image and launch the copy.
-3. Choose **Включить** to allow background monitoring, or **Отмена** to decline. Revisit **Фоновый мониторинг…** from the viewer's application menu. macOS may require approval in System Settings → General → Login Items.
+Energy Dashboard requires macOS 14 or newer. The release is ad-hoc signed, not Apple-notarized, so Gatekeeper may block a downloaded build. Do not disable macOS security.
 
-Closing the window exits the viewer. EnergyDashboardAgent owns the menu bar icon and can reopen the dashboard or its settings. Monitoring and opening the window at login are independent choices sharing one macOS login item. Monitoring alone starts without a window. This is not a crash restart service. Do not drag a new build over a running collector: retaining live history requires a coordinated RAM transfer, not included in the DMG.
+1. Download `EnergyDashboard-0.7.2.dmg` for a Universal 2 build, or the smaller architecture-specific image.
+2. Verify it against the published `SHA256SUMS` file.
+3. Open the image, drag **Energy Dashboard** to **Applications**, eject the image, and launch the installed copy.
+4. Choose **Enable** to allow background monitoring, or **Cancel** to use the archive-only viewer. You can change this later through **Background Monitoring…**. macOS may require approval in System Settings → General → Login Items.
 
-### Reading the graphs
+Do not replace the application while its collector is running. Preserving live RAM history during an upgrade requires a coordinated handoff rather than a Finder overwrite.
 
-- **Разряд / Заряд** — compare battery sessions, including periods when the display was off.
-- **Энергобаланс → Сейчас** — pan with two fingers, pinch to zoom, click a point to pin it. Click CPU or RAM to rank the top 30; click again to reverse the same set.
-- **История** — inspect recorded power sessions. Process snapshots stay in RAM and do not appear in the CSV archive.
+## Use the dashboard
 
-The native Swift/AppKit client talks to a per-user Swift/C agent via a local Unix socket. The agent samples every 10 seconds, even with the window closed. Hardware-dependent readings may be absent. [Data lifecycle](docs/architecture.md).
+- **Discharge / Charge** compares recorded battery sessions, including periods when the display was off.
+- **Energy Balance → Now** shows live power, temperature, and process snapshots. Process names, CPU, and RAM stay only in memory for up to 24 hours.
+- **History** reads local power-session CSV files. A session is published only after 60 monotonic seconds; shorter sessions remain in RAM and are discarded without creating a file.
+- **Settings** controls the interface language, login behavior, remembered chart scale, and CSV retention.
 
-### Remove
+The native Swift/AppKit viewer talks to a per-user Swift/C agent through a local Unix socket. The agent samples every 10 seconds, even when the viewer window is closed. No network server is required. See the [architecture and data lifecycle](docs/architecture.md).
 
-Disable app login in **Настройки**, stop the agent via **Фоновый мониторинг… → Остановить** (or cancel pending registration), then quit from the menu bar and move the app to Trash. Keep `~/Library/Application Support/Energy Dashboard/` for the archive, or delete it separately after backing up any sessions you need.
+## Remove
+
+Disable **Launch at login** in Settings, stop the agent through **Background Monitoring… → Stop**, quit Energy Dashboard from the menu bar, and move the application to Trash. The archive at `~/Library/Application Support/Energy Dashboard/` remains on disk; back up any CSV sessions you need before deleting it separately.

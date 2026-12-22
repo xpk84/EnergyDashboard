@@ -1,5 +1,16 @@
 # Energy Dashboard 0.6.0
 
+## Localization gates
+
+1. Resource RED/GREEN: require complete `en.lproj` and `ru.lproj` packs; parse `.strings`/`.stringsdict`; reject duplicate or missing keys and mismatched printf placeholders.
+2. Default/fallback: an empty preference selects English even on a Russian host; a missing/unsupported saved language and a missing translated key resolve through English.
+3. Community discovery: add a scratch `zz.lproj` pack, run the unmodified pack discovery/copy path, and require it in both outer and nested bundle resources and in the language list.
+4. Runtime switch: changing English ↔ Russian persists through shared preferences, updates the agent tray without replacing its process, and reopens/rebuilds the viewer without changing the collector generation.
+5. UI matrix: construct agent tray, menus, settings, live view, archive and chart labels under English and Russian. Verify accessibility text and long-string layout at minimum and working widths.
+6. Formatting: cover English/Russian numbers, bytes, times, durations and plural counts (1, 2, 5, 21) without translating machine values.
+7. Documentation: `README.md` contains no Cyrillic and describes English UI terms; contributor instructions describe one-directory language additions and parity validation.
+8. Release gates: full `bash test.sh`, `bash dashboard/test.sh`, localization audit, clean package build, both-bundle resource checks, Gitleaks and independent review. Installation/publication remain separate approvals.
+
 ED-step 6: fail old peer path and outer bundle wiring. Verify version, opt-in, combined login intent, approval/opt-out, tray, no extra service, nested signatures, architecture and DMG checks. Compile on host; exercise lifecycle only in macos-test.
 
 ED-step 7: use test guest and synthetic archive only. Require one writer, reopen without duplicates, hot and cold settings, GUI exit, fresh samples with same generation, RAM page/row equality and unchanged CSV through coordinated update and rollback, separate real login and removal. No password prompts or BTM dump. Do not infer sensor accuracy, drag-over safety or disabled record count.

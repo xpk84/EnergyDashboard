@@ -14,8 +14,8 @@ checks = [
     ('NSStatusBar.system.statusItem', 'native NSStatusItem'),
     ('setActivationPolicy(.accessory)', 'accessory activation policy'),
     ('systemSymbolName: "bolt.circle"', 'energy icon'),
-    ('"Открыть Dashboard"', 'Russian dashboard menu action'),
-    ('"Настройки…"', 'Russian settings menu action'),
+    ('L10n.text("tray.openDashboard")', 'localized dashboard menu action'),
+    ('L10n.text("common.settings")', 'localized settings menu action'),
     ('ru.devxops.energy-dashboard.openSettings', 'settings distributed notification'),
     ('["--settings"]', 'new settings launch argument'),
     ('if serviceMode', 'service-only tray gate'),
@@ -59,9 +59,10 @@ xcrun clang -O2 -Wall -Wextra -Werror -target "$arch-apple-macos14.0" \
 printf '#include "%s/src/Sensors.h"\n#include "%s/src/ProcessSensors.h"\n' "$PWD" "$PWD" > "$d/AgentBridge.h"
 xcrun swiftc -swift-version 5 -warnings-as-errors -target "$arch-apple-macosx14.0" \
   -D DISTRIBUTION -D TRAY_TESTING -import-objc-header "$d/AgentBridge.h" \
+  shared/Localization.swift \
   src/BatteryMonitor.swift src/HistoryRetention.swift src/LiveTelemetry.swift src/ProcessSampler.swift \
   src/LiveRuntime.swift shared/TelemetryWire.swift src/LiveSocket.swift src/main.swift \
-  packaging/Startup.swift tests/tray-harness.swift "$d/Sensors.o" "$d/ProcessSensors.o" -o "$d/tray-tests"
+  packaging/Startup.swift tests/tray-harness.swift "$d/Sensors.o" "$d/ProcessSensors.o" -licucore -o "$d/tray-tests"
 "$d/tray-tests" --tray-test
 
 echo 'PASS: tray fixture tests'

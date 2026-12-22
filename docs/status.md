@@ -1,5 +1,13 @@
 # Energy Dashboard 0.6.0
 
+## Localization status
+
+Localization implementation is complete. Settings → General → Language discovers bundled RFC 5646 language packs, applies changes immediately, and persists the selection in shared preferences. English is the explicit first-run default and complete fallback regardless of the host language. The built-in English and Russian packs contain 219 matching keys and compatible placeholders.
+
+Community languages are data-only: merge a complete `localization/<language>.lproj` pack and the normal build validates it, packages it into the outer agent and nested Dashboard bundles, and lists it in the selector. `.stringsdict` plural selection uses ICU rules, so a new language does not require Swift changes. Machine contracts remain unlocalized and the DMG background remains English.
+
+Verification passed for the core and Dashboard suites, language-tag corpus, localization resource and validator gates, synthetic Romanian ICU plurals, dual-bundle community packaging, production DMG packaging, checksums, Gitleaks and independent review. Installation, tagging and release publication remain separate operations.
+
 ED-step 6 local 0.6.0/60, agent 0.4.0. ED-step 7 only on macos-test. A/B failed launch constraints; C passed 5/5 prototype replacements and an updated login. Source archive in ed060.BJ6BJb. No host service experiments, production install, commit or publication.
 
 Initial build: 197 core PASS lines, 150 GUI PASS lines in guest, three DMGs verified. Universal SHA-256 3fbe92616bca19ddb1c8046e371738bcf69ef6edb512b2d860950090db35daf9. Before consent: viewer alone. After consent: one writer and socket 0600, GUI reopens, settings open with and without existing viewer, eight synthetic CSVs stable.

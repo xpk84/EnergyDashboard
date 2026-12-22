@@ -21,29 +21,10 @@ final class EDChartPlotView: NSView {
   private var dragMoved = false
   private(set) var legendButtons: [NSButton] = []
 
-  private static let timeFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "ru_RU")
-    formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
-    formatter.dateFormat = "HH:mm"
-    return formatter
-  }()
-
-  private static let secondsFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "ru_RU")
-    formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
-    formatter.dateFormat = "HH:mm:ss"
-    return formatter
-  }()
-
-  private static let dateFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "ru_RU")
-    formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
-    formatter.dateFormat = "dd.MM HH:mm"
-    return formatter
-  }()
+  private static let timeFormatter = DateFormatter()
+  private static let secondsFormatter = DateFormatter()
+  private static let dateFormatter = DateFormatter()
+  private static var formatterSignature = ""
 
   init(plotIndex: Int, plot: EDPlot, surface: EDCharts) {
     self.plotIndex = plotIndex
@@ -301,7 +282,9 @@ final class EDChartPlotView: NSView {
       button.setButtonType(.toggle)
       button.state = enabled[index] ? .on : .off
       button.focusRingType = .exterior
-      button.toolTip = "Показать или скрыть «\(line.name)»"
+      let actionLabel = L10n.format("charts.legend.toggle", line.name)
+      button.toolTip = actionLabel
+      button.setAccessibilityLabel(actionLabel)
       updateLegend(button)
       addSubview(button)
       return button
@@ -565,18 +548,36 @@ final class EDChartPlotView: NSView {
   }
 
   private static func format(_ value: Double) -> String {
-    guard value.isFinite else { return "—" }
-    var text = String(format: "%.2f", value)
+    guard value.isFinite else { return L10n.text("charts.value.unavailable") }
+    var text = String(format: "%.2f", locale: L10n.locale, value)
     while text.last == "0" { text.removeLast() }
-    if text.last == "." { text.removeLast() }
+    if text.last.map({ String($0) }) == L10n.locale.decimalSeparator { text.removeLast() }
     return text.replacingOccurrences(of: "-", with: "−")
   }
 
   private static func timeText(_ seconds: Double, span: Double) -> String {
+    prepareFormatters()
     let date = Date(timeIntervalSince1970: seconds)
     if span <= 120 { return secondsFormatter.string(from: date) }
     if span >= 86_400 { return dateFormatter.string(from: date) }
     return timeFormatter.string(from: date)
+  }
+
+  private static func prepareFormatters() {
+    let timeFormat = L10n.text("charts.time.shortFormat")
+    let secondsFormat = L10n.text("charts.time.secondsFormat")
+    let dateFormat = L10n.text("charts.time.dateFormat")
+    let signature = [L10n.locale.identifier, timeFormat, secondsFormat, dateFormat]
+      .joined(separator: "\u{0}")
+    guard signature != formatterSignature else { return }
+    formatterSignature = signature
+    for formatter in [timeFormatter, secondsFormatter, dateFormatter] {
+      formatter.locale = L10n.locale
+      formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
+    }
+    timeFormatter.dateFormat = timeFormat
+    secondsFormatter.dateFormat = secondsFormat
+    dateFormatter.dateFormat = dateFormat
   }
 }
 

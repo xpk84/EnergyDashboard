@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>archive.measurementCount</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key><string>d</string>
+      <key>one</key><string>%d sample</string>
+      <key>few</key><string>%d samples</string>
+      <key>many</key><string>%d samples</string>
+      <key>other</key><string>%d samples</string>
+      <key>zero</key><string>%d samples</string>
+      <key>two</key><string>%d samples</string>
+    </dict>
+  </dict>
+  <key>settings.retention.days</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key>
+      <string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key>
+      <string>d</string>
+      <key>one</key>
+      <string>%d day</string>
+      <key>few</key>
+      <string>%d days</string>
+      <key>many</key>
+      <string>%d days</string>
+      <key>other</key>
+      <string>%d days</string>
+      <key>zero</key>
+      <string>%d days</string>
+      <key>two</key>
+      <string>%d days</string>
+    </dict>
+  </dict>
+  <key>settings.sessions</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key>
+      <string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key>
+      <string>d</string>
+      <key>one</key>
+      <string>%d session</string>
+      <key>few</key>
+      <string>%d sessions</string>
+      <key>many</key>
+      <string>%d sessions</string>
+      <key>other</key>
+      <string>%d sessions</string>
+      <key>zero</key>
+      <string>%d sessions</string>
+      <key>two</key>
+      <string>%d sessions</string>
+    </dict>
+  </dict>
+  <key>settings.closedSessions</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key>
+      <string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key>
+      <string>d</string>
+      <key>one</key>
+      <string>%d closed session</string>
+      <key>few</key>
+      <string>%d closed sessions</string>
+      <key>many</key>
+      <string>%d closed sessions</string>
+      <key>other</key>
+      <string>%d closed sessions</string>
+      <key>zero</key>
+      <string>%d closed sessions</string>
+      <key>two</key>
+      <string>%d closed sessions</string>
+    </dict>
+  </dict>
+</dict>
+</plist>

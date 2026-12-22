@@ -43,6 +43,9 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     settings.onRememberZoomChanged = { [weak self] _, _ in
       self?.page?.applyPreferences()
     }
+    settings.onLanguageChanged = { [weak self] _ in
+      self?.applyLanguageChange()
+    }
   }
   private static func currentLaunchIsLoginItem() -> Bool {
     let event = NSAppleEventManager.shared().currentAppleEvent
@@ -59,20 +62,22 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   @objc private func manageAgent() {
     let dialog = NSAlert()
-    dialog.messageText = "Фоновый мониторинг"
+    dialog.messageText = L10n.text("dashboard.monitoring.title")
     guard let status = agentService.status else {
-      dialog.informativeText = "Не удалось проверить состояние мониторинга. Повторите попытку."
+      dialog.informativeText = L10n.text("dashboard.monitoring.statusUnavailable")
       dialog.runModal()
       return
     }
     let enabled = status == .enabled
     let pending = status == .requiresApproval
-    dialog.informativeText = enabled ? "Остановка очистит оперативную историю. Архив CSV сохранится." :
-      (pending ? "Разрешите фоновую работу в системных настройках или отмените регистрацию." :
-      "Агент запускается при входе и работает после выхода из приложения. Имена процессов, CPU и RAM хранятся в памяти до 24 часов. Сессии питания сохраняются локально в CSV.")
-    dialog.addButton(withTitle: enabled ? "Остановить" : (pending ? "Системные настройки" : "Включить"))
-    dialog.addButton(withTitle: "Отмена")
-    if pending { dialog.addButton(withTitle: "Отменить регистрацию") }
+    dialog.informativeText = enabled ? L10n.text("dashboard.monitoring.stopDetail") :
+      (pending ? L10n.text("dashboard.monitoring.approvalDetail") :
+        L10n.text("dashboard.monitoring.enableDetail"))
+    dialog.addButton(withTitle: enabled ? L10n.text("dashboard.monitoring.stop") :
+      (pending ? L10n.text("dashboard.monitoring.systemSettings") :
+        L10n.text("dashboard.monitoring.enable")))
+    dialog.addButton(withTitle: L10n.text("common.cancel"))
+    if pending { dialog.addButton(withTitle: L10n.text("dashboard.monitoring.unregister")) }
     let response = dialog.runModal()
     guard response != .alertSecondButtonReturn else { return }
     do {
@@ -98,7 +103,8 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     guard Startup.installed(OuterLoginService.outer),
           !Storage.legacy else {
       let alert = NSAlert()
-      alert.messageText = Storage.legacy ? "Обнаружен отдельный агент. Для этой установки нужна миграция." : "Сначала скопируйте приложение в Applications."
+      alert.messageText = Storage.legacy ? L10n.text("dashboard.startup.legacyAgent") :
+        L10n.text("dashboard.startup.copyToApplications")
       alert.runModal()
       NSApp.terminate(nil)
       return
@@ -174,21 +180,43 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let bar = NSMenu()
     let entry = bar.addItem(withTitle: "Energy Dashboard", action: nil, keyEquivalent: "")
     let standard = NSMenu()
-    standard.addItem(withTitle: "Настройки…", action: #selector(showSettings), keyEquivalent: ",").target = self
     standard.addItem(
-      withTitle: "Фоновый мониторинг…", action: #selector(manageAgent), keyEquivalent: ""
+      withTitle: L10n.text("dashboard.menu.settings"), action: #selector(showSettings),
+      keyEquivalent: ","
     ).target = self
     standard.addItem(
-      withTitle: "Показать CSV в Finder", action: #selector(reveal), keyEquivalent: ""
+      withTitle: L10n.text("dashboard.menu.monitoring"), action: #selector(manageAgent),
+      keyEquivalent: ""
+    ).target = self
+    standard.addItem(
+      withTitle: L10n.text("dashboard.menu.revealCSV"), action: #selector(reveal), keyEquivalent: ""
     ).target = self
     standard.addItem(.separator())
     standard.addItem(
-      withTitle: "Закрыть окно", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-    standard.addItem(withTitle: "Завершить", action: #selector(quit), keyEquivalent: "q").target =
-      self
+      withTitle: L10n.text("dashboard.menu.closeWindow"),
+      action: #selector(closeWindow), keyEquivalent: "w").target = self
+    standard.addItem(
+      withTitle: L10n.text("dashboard.menu.quit"), action: #selector(quit), keyEquivalent: "q"
+    ).target = self
     entry.submenu = standard
     NSApp.mainMenu = bar
   }
+  private func applyLanguageChange() {
+    let frame = window?.frame
+    let visible = window?.isVisible == true
+    stopFeeds()
+    window?.delegate = nil
+    window?.orderOut(nil)
+    window?.contentView = nil
+    page = nil
+    window = nil
+    install()
+    if visible {
+      show()
+      if let frame { window?.setFrame(frame, display: true) }
+    }
+  }
+  @objc private func closeWindow() { window?.performClose(nil) }
   @objc func reveal() {
     NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: directory.path)
   }

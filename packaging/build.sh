@@ -17,7 +17,14 @@ mkdir "$mount"
 bash dashboard/make-icon.sh "$work/AppIcon.icns"
 version=$(plutil -extract CFBundleShortVersionString raw dashboard/Info.plist)
 python3 -c 'import dmgbuild, ds_store'
-swift - "$work/background.png" "$version" <<'SWIFT'
+install_instruction=$(swift - localization/en.lproj/Localizable.strings <<'SWIFT'
+import Foundation
+let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as! [String: String]
+print(plist["dmg.installInstruction"]!)
+SWIFT
+)
+swift - "$work/background.png" "$version" "$install_instruction" <<'SWIFT'
 import AppKit
 let canvas = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 660, pixelsHigh: 352,
   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -33,8 +40,8 @@ func label(_ str: String, _ y: CGFloat, _ size: CGFloat, _ weight: NSFont.Weight
   text.draw(at: NSPoint(x: (660 - text.size().width)/2, y: y))
 }
 label("Energy Dashboard", 290, 26, .bold)
-label("Перетащите приложение в папку Applications", 264, 15, .regular)
-label("\(CommandLine.arguments[2]) Preview   ·   macOS 14+", 23, 13, .medium)
+label(CommandLine.arguments[3], 264, 15, .regular)
+label("\(CommandLine.arguments[2])   ·   macOS 14+", 23, 13, .medium)
 func line(_ points: [(CGFloat,CGFloat)], _ width: CGFloat, _ alpha: CGFloat) {
   let path = NSBezierPath()
   path.lineWidth = width; path.lineCapStyle = .round; path.lineJoinStyle = .round
@@ -60,9 +67,9 @@ printf '#include "%s/src/Sensors.h"\n#include "%s/src/ProcessSensors.h"\n' "$PWD
 xcrun swiftc -O -warnings-as-errors -target ${arch}-apple-macosx14.0 \
   -import-objc-header "$stage/AgentBridge.h" \
   src/BatteryMonitor.swift src/HistoryRetention.swift src/LiveTelemetry.swift src/ProcessSampler.swift src/LiveRuntime.swift \
-  shared/TelemetryWire.swift src/LiveSocket.swift -D DISTRIBUTION packaging/{Storage,Startup}.swift src/main.swift \
-  "$stage/Sensors.o" "$stage/ProcessSensors.o" -o "$stage/battery-monitor"
-  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macosx14.0" -warnings-as-errors shared/TelemetryWire.swift src/HistoryRetention.swift packaging/{Storage,Startup}.swift dashboard/{Feed,LiveFeed,ApplicationMemory,Preferences,Dashboard,main}.swift dashboard/Native/*.swift -o "$stage/EnergyDashboard"
+  shared/Localization.swift shared/TelemetryWire.swift src/LiveSocket.swift -D DISTRIBUTION packaging/{Storage,Startup}.swift src/main.swift \
+  "$stage/Sensors.o" "$stage/ProcessSensors.o" -licucore -o "$stage/battery-monitor"
+  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macosx14.0" -warnings-as-errors shared/Localization.swift shared/TelemetryWire.swift src/HistoryRetention.swift packaging/{Storage,Startup}.swift dashboard/{Feed,LiveFeed,ApplicationMemory,Preferences,Dashboard,main}.swift dashboard/Native/*.swift -licucore -o "$stage/EnergyDashboard"
 done
 for flavor in arm64 x86_64 universal; do
   folder="$work/image-$flavor"
@@ -73,6 +80,7 @@ for flavor in arm64 x86_64 universal; do
     mkdir -p "$contents/"{MacOS,Resources}
     cp dashboard/Info.plist "$contents/"
     cp "$work/AppIcon.icns" "$contents/Resources/"
+    python3 packaging/copy-localizations.py localization "$contents/Resources" "$contents/Info.plist"
   done
   plutil -replace CFBundleExecutable -string EnergyDashboard "$viewer/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string ru.devxops.energy-dashboard.viewer "$viewer/Contents/Info.plist"

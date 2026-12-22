@@ -53,6 +53,7 @@ private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
 struct LiveCheck {
   @MainActor
   static func main() {
+    L10n.language = "ru"
     let _ = NSApplication.shared
     let live = EDLive(frame: NSRect(x: 0, y: 0, width: 900, height: 494))
     var status = ""

@@ -1,7 +1,8 @@
 import AppKit
 
 @MainActor final class BalanceTabs: NSControl {
-  private let buttons = ["Сейчас", "История"].map { NSButton(title: $0, target: nil, action: nil) }
+  private let buttons = [L10n.text("shell.balance.now"), L10n.text("shell.balance.history")]
+    .map { NSButton(title: $0, target: nil, action: nil) }
   var selectedSegment = 0 { didSet { refresh() } }
 
   override init(frame: NSRect) {
@@ -26,7 +27,7 @@ import AppKit
     for button in buttons {
       let active = button.tag == selectedSegment
       button.contentTintColor = active ? .systemBlue : .secondaryLabelColor
-      button.setAccessibilityValue(active ? "Выбрано" : "")
+      button.setAccessibilityValue(active ? L10n.text("shell.accessibility.selected") : "")
     }
     needsDisplay = true
   }
@@ -47,20 +48,25 @@ import AppKit
 @MainActor final class DashboardView: NSView {
   let archive = EDArchive(frame: .zero)
   let live = EDLive(frame: .zero)
-  let tabs = NSSegmentedControl(labels: ["Разряд", "Заряд", "Энергобаланс"], trackingMode: .selectOne, target: nil, action: nil)
+  let tabs = NSSegmentedControl(
+    labels: [
+      L10n.text("shell.tab.discharge"), L10n.text("shell.tab.charge"),
+      L10n.text("shell.tab.energyBalance"),
+    ],
+    trackingMode: .selectOne, target: nil, action: nil)
   let balance = BalanceTabs(frame: .zero)
-  let settings = NSButton(title: "⚙ Настройки", target: nil, action: nil)
-  let reset = NSButton(title: "Сбросить", target: nil, action: nil)
+  let settings = NSButton(title: L10n.text("shell.settings"), target: nil, action: nil)
+  let reset = NSButton(title: L10n.text("shell.reset"), target: nil, action: nil)
   private let minus = NSButton(title: "−", target: nil, action: nil)
   private let plus = NSButton(title: "+", target: nil, action: nil)
   private let scale = NSTextField(labelWithString: "×1")
   private let status = NSTextField(labelWithString: "")
-  let memory = NSTextField(labelWithString: "Размер программы в RAM: —")
+  let memory = NSTextField(labelWithString: L10n.format("shell.memory.summary", L10n.text("common.unavailable")))
   let versions = NSTextField(labelWithString: "")
   private let preferences: DashboardPreferences
-  private var archiveText = "Локальный архив"
-  private var liveText = "Локальный агент · 24 часа в RAM"
-  private var agent = "—"
+  private var archiveText = L10n.text("shell.status.archive")
+  private var liveText = L10n.text("shell.status.live")
+  private var agent = L10n.text("common.unavailable")
   private var agentPID: pid_t?
   private var automatic = true
   private var charts: EDCharts { live.isHidden ? archive.charts : live.charts }
@@ -141,7 +147,7 @@ import AppKit
   func receive(_ batch: LiveFeedBatch) {
     // The last pre-SemVer collector identifies itself as 2.3.
     let version = batch.agentVersion == "2.3" ? "0.2.3" : batch.agentVersion
-    agent = batch.connected ? (version ?? "—") : "нет связи"
+    agent = batch.connected ? (version ?? L10n.text("common.unavailable")) : L10n.text("shell.status.disconnected")
     let pid = batch.connected ? batch.agentPID : nil
     if pid != agentPID {
       agentPID = pid
@@ -156,21 +162,26 @@ import AppKit
   }
   func showMemory(dashboard: UInt64, agent: UInt64) {
     func detail(_ bytes: UInt64) -> String {
-      guard bytes > 0 else { return "—" }
-      return String(format: "%.2f МиБ", locale: Locale(identifier: "ru_RU"), Double(bytes) / 1048576)
+      guard bytes > 0 else { return L10n.text("common.unavailable") }
+      return L10n.format("common.mebibytes.precise", Double(bytes) / 1048576)
     }
     let total = dashboard > 0 && agent > 0 ? dashboard + agent : 0
     let shown = total > 0 ? total : dashboard
-    var value = shown > 0 ? "\(Int((Double(shown) / 1048576).rounded())) МиБ" : "—"
-    if dashboard > 0 && agent == 0 { value += " (только Dashboard)" }
-    memory.stringValue = "Размер программы в RAM: \(value)"
-    memory.toolTip = "Dashboard: \(detail(dashboard))\nAgent: \(detail(agent))\nВсего: \(detail(total))"
+    var value = shown > 0
+      ? L10n.format("common.mebibytes.rounded", Int((Double(shown) / 1048576).rounded())) : L10n.text("common.unavailable")
+    if dashboard > 0 && agent == 0 { value += L10n.text("shell.memory.dashboardOnly") }
+    memory.stringValue = L10n.format("shell.memory.summary", value)
+    memory.toolTip = [
+      L10n.format("shell.memory.dashboard", detail(dashboard)),
+      L10n.format("shell.memory.agent", detail(agent)),
+      L10n.format("shell.memory.total", detail(total)),
+    ].joined(separator: "\n")
     needsLayout = true
   }
   private func updateStatus() {
     status.stringValue = live.isHidden ? archiveText : liveText
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
-    let text = "Dashboard \(version) · Агент \(agent)"
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? L10n.text("common.unavailable")
+    let text = L10n.format("shell.version.summary", version, agent)
     if versions.stringValue != text { versions.stringValue = text; needsLayout = true }
   }
   private func updateScale(_ value: Double) {

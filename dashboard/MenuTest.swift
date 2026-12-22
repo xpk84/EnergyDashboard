@@ -22,6 +22,12 @@ private final class FakeLoginService: LoginService {
     let suite = "ru.devxops.energy-dashboard.tests.\(UUID().uuidString)"
     guard let defaults = UserDefaults(suiteName: suite) else { exit(1) }
     defer { defaults.removePersistentDomain(forName: suite) }
+    L10n.configure(defaults: defaults)
+    guard L10n.language == "en", L10n.text("nav.discharge") == "Discharge" else {
+      print("FAIL: English must be the fresh-install default")
+      exit(1)
+    }
+    L10n.language = "ru"
     let preferences = DashboardPreferences(defaults: defaults)
     guard !preferences.launchHidden, !preferences.rememberZoom, preferences.zoomDegree == 1,
       preferences.retentionDays == 30
@@ -73,7 +79,26 @@ private final class FakeLoginService: LoginService {
     let preferenceController = PreferencesController(
       preferences: preferences, loginService: fakeLogin,
       archiveDirectory: archiveDirectory)
+    var changedLanguage: String?
+    preferenceController.onLanguageChanged = { changedLanguage = $0 }
     preferenceController.show()
+    guard L10n.languages.map(\.identifier) == ["en", "ru"] else {
+      print("FAIL: language selector must discover every packaged language")
+      exit(1)
+    }
+    preferenceController.setLanguage("en")
+    guard changedLanguage == "en", L10n.language == "en",
+      preferenceController.window?.title == "Energy Dashboard Settings" else {
+      print("FAIL: language selector must apply English immediately")
+      exit(1)
+    }
+    preferenceController.setLanguage("ru")
+    guard changedLanguage == "ru", L10n.language == "ru",
+      preferenceController.window?.title == "Настройки Energy Dashboard" else {
+      print("FAIL: language selector must apply Russian immediately")
+      exit(1)
+    }
+    print("PASS: dynamic language selector applies English and Russian immediately")
     try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-172800)], ofItemAtPath: archiveFixture.path)
     var warned = false
     guard !preferenceController.setRetentionDays(1, confirmDeletion: { warned = $0.count == 1 && $0.bytes > 0; return false }),
@@ -210,6 +235,7 @@ private final class FakeLoginService: LoginService {
       let settingsItem = menu.items.first(where: { $0.title == "Настройки…" }),
       let serviceItem = menu.items.first(where: { $0.title == "Фоновый мониторинг…" }),
       let revealItem = menu.items.first(where: { $0.title == "Показать CSV в Finder" }),
+      menu.items.map(\.title) == ["Настройки…", "Фоновый мониторинг…", "Показать CSV в Finder", "", "Закрыть окно", "Завершить"],
       serviceItem.isEnabled, revealItem.isEnabled
     else {
       print("FAIL: native menu without dashboard tray")

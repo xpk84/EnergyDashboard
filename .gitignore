@@ -12,6 +12,7 @@
 *.p12
 *.mobileprovision
 *.o
+__pycache__/
 .DS_Store
 .env*
 /ru.devxops.battery-monitor.plist

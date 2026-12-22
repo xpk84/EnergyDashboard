@@ -286,6 +286,7 @@ private func backwardChargeCSV(start: Date) -> String {
 @main
 struct ArchiveTest {
   @MainActor static func main() {
+    L10n.language = "ru"
     let calendar = ISO8601DateFormatter()
     let d0 = calendar.date(from: "2026-01-01T08:00:00Z")!
     let d1 = calendar.date(from: "2026-01-02T08:00:00Z")!

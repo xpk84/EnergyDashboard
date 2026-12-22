@@ -2,6 +2,7 @@ import AppKit
 
 @main struct NativeAcceptance {
   @MainActor static func main() {
+    L10n.language = "ru"
     NSApplication.shared.setActivationPolicy(.accessory)
     DispatchQueue.main.async {
       Task { @MainActor in

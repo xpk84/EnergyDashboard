@@ -43,6 +43,7 @@ for source in \
   src/LiveTelemetry.swift \
   src/ProcessSampler.swift \
   src/LiveRuntime.swift \
+  shared/Localization.swift \
   shared/TelemetryWire.swift \
   src/LiveSocket.swift
 do
@@ -62,7 +63,7 @@ printf '#include "%s/src/Sensors.h"\n#include "%s/src/ProcessSensors.h"\n' "$PWD
 xcrun swiftc -warnings-as-errors -target arm64-apple-macosx14.0 \
   -import-objc-header "$d/AgentBridge.h" \
   src/BatteryMonitor.swift src/HistoryRetention.swift src/LiveTelemetry.swift src/ProcessSampler.swift src/LiveRuntime.swift \
-  shared/TelemetryWire.swift src/LiveSocket.swift src/main.swift \
-  "$d/Sensors.o" "$d/ProcessSensors.o" -o "$d/battery-monitor"
+  shared/Localization.swift shared/TelemetryWire.swift src/LiveSocket.swift src/main.swift \
+  "$d/Sensors.o" "$d/ProcessSensors.o" -licucore -o "$d/battery-monitor"
 "$d/battery-monitor" --probe >/dev/null
 echo "PASS: production candidate builds and its probe runs from scratch"

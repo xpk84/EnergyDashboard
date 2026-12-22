@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>archive.measurementCount</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key><string>d</string>
+      <key>one</key><string>%d замер</string>
+      <key>few</key><string>%d замера</string>
+      <key>many</key><string>%d замеров</string>
+      <key>other</key><string>%d замера</string>
+      <key>zero</key><string>%d замеров</string>
+      <key>two</key><string>%d замера</string>
+    </dict>
+  </dict>
+  <key>settings.retention.days</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key>
+      <string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key>
+      <string>d</string>
+      <key>one</key>
+      <string>%d день</string>
+      <key>few</key>
+      <string>%d дня</string>
+      <key>many</key>
+      <string>%d дней</string>
+      <key>other</key>
+      <string>%d дня</string>
+      <key>zero</key>
+      <string>%d дней</string>
+      <key>two</key>
+      <string>%d дня</string>
+    </dict>
+  </dict>
+  <key>settings.sessions</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key>
+      <string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key>
+      <string>d</string>
+      <key>one</key>
+      <string>%d сессия</string>
+      <key>few</key>
+      <string>%d сессии</string>
+      <key>many</key>
+      <string>%d сессий</string>
+      <key>other</key>
+      <string>%d сессии</string>
+      <key>zero</key>
+      <string>%d сессий</string>
+      <key>two</key>
+      <string>%d сессии</string>
+    </dict>
+  </dict>
+  <key>settings.closedSessions</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key>
+      <string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key>
+      <string>d</string>
+      <key>one</key>
+      <string>%d закрытая сессия</string>
+      <key>few</key>
+      <string>%d закрытые сессии</string>
+      <key>many</key>
+      <string>%d закрытых сессий</string>
+      <key>other</key>
+      <string>%d закрытые сессии</string>
+      <key>zero</key>
+      <string>%d закрытых сессий</string>
+      <key>two</key>
+      <string>%d закрытые сессии</string>
+    </dict>
+  </dict>
+</dict>
+</plist>

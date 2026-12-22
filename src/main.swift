@@ -4,6 +4,17 @@ import Foundation
 import IOKit.ps
 import ServiceManagement
 
+#if TRAY_TESTING
+L10n.configure(
+  defaults: UserDefaults(),
+  resourcesURL: URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    .appendingPathComponent("localization", isDirectory: true))
+#elseif DISTRIBUTION
+L10n.configure(defaults: UserDefaults(suiteName: Startup.identifier) ?? .standard)
+#else
+L10n.configure(defaults: .standard)
+#endif
+
 func temperatures() -> Temperatures {
   var battery = [Double](repeating: 0, count: 32)
   var cpu = [Double](repeating: 0, count: 18)
@@ -207,51 +218,112 @@ final class AgentTray: NSObject, NSApplicationDelegate {
   let statusItem: NSStatusItem
   let menu = NSMenu()
   private let actions: DashboardActions
-  private let chargeItem = NSMenuItem(title: "Заряд: —", action: nil, keyEquivalent: "")
-  private let powerItem = NSMenuItem(title: "Мощность: —", action: nil, keyEquivalent: "")
-  private let cpuItem = NSMenuItem(title: "CPU: —", action: nil, keyEquivalent: "")
+  private let chargeItem = NSMenuItem()
+  private let powerItem = NSMenuItem()
+  private let cpuItem = NSMenuItem()
+  private var latestReading: Reading?
+  private var latestTemperatures = Temperatures()
+  private var latestSource = Supply.unknown
 
   init(actions: DashboardActions) {
     self.actions = actions
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     super.init()
+    for item in [chargeItem, powerItem, cpuItem] {
+      item.isEnabled = false
+    }
+    rebuildLocalizedUI()
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(localizationChanged), name: Localization.changed, object: nil)
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(localizationChanged), name: Localization.changed, object: nil,
+      suspensionBehavior: .deliverImmediately)
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self, name: Localization.changed, object: nil)
+    DistributedNotificationCenter.default().removeObserver(
+      self, name: Localization.changed, object: nil)
+  }
+
+  private func rebuildLocalizedUI() {
+    let accessibility = L10n.text("tray.accessibilityDescription")
     let image = NSImage(
-      systemSymbolName: "bolt.circle", accessibilityDescription: "Energy Dashboard — энергия")
+      systemSymbolName: "bolt.circle", accessibilityDescription: accessibility)
     image?.isTemplate = true
     statusItem.button?.image = image
     statusItem.button?.title = image == nil ? "⚡︎" : ""
-    statusItem.button?.toolTip = "Energy Dashboard — заряд, питание и CPU"
-    for item in [chargeItem, powerItem, cpuItem] {
-      item.isEnabled = false
-      menu.addItem(item)
+    statusItem.button?.toolTip = L10n.text("tray.tooltip")
+    statusItem.button?.setAccessibilityLabel(accessibility)
+
+    let titles: [String]
+    if let latestReading {
+      titles = Self.readingTitles(
+        reading: latestReading, temperatures: latestTemperatures, source: latestSource)
+    } else {
+      let unavailable = L10n.text("common.unavailable") as NSString
+      titles = [
+        L10n.format("tray.charge", unavailable),
+        L10n.format("tray.power", unavailable),
+        L10n.format("tray.cpu", unavailable),
+      ]
     }
+    chargeItem.title = titles[0]
+    powerItem.title = titles[1]
+    cpuItem.title = titles[2]
+
+    menu.removeAllItems()
+    for item in [chargeItem, powerItem, cpuItem] { menu.addItem(item) }
     menu.addItem(.separator())
     let dashboard = menu.addItem(
-      withTitle: "Открыть Dashboard", action: #selector(openDashboard), keyEquivalent: "")
+      withTitle: L10n.text("tray.openDashboard"), action: #selector(openDashboard), keyEquivalent: "")
     dashboard.target = self
     let settings = menu.addItem(
-      withTitle: "Настройки…", action: #selector(openSettings), keyEquivalent: "")
+      withTitle: L10n.text("common.settings"), action: #selector(openSettings), keyEquivalent: "")
     settings.target = self
     statusItem.menu = menu
   }
 
   static func readingTitles(reading: Reading, temperatures: Temperatures, source: Supply = .battery) -> [String] {
-    func decimal(_ value: Double?, suffix: String) -> String {
-      guard let value else { return "—" }
-      return String(format: "%.1f", locale: Locale(identifier: "ru_RU"), value) + suffix
+    func decimal(_ value: Double?) -> NSString? {
+      guard let value else { return nil }
+      return String(format: "%.1f", locale: L10n.locale, value) as NSString
     }
-    let charge = reading.fields.first.flatMap(Double.init).map { "\(Int($0.rounded())) %" } ?? "—"
+    let charge = reading.fields.first.flatMap(Double.init).map {
+      L10n.format("common.percent", Int($0.rounded()))
+    } ?? L10n.text("common.unavailable")
+    let power = decimal(
+      source == .ac ? reading.inputWatts : (source == .battery ? reading.watts : nil)
+    ).map { L10n.format("common.watts", $0) } ?? L10n.text("common.unavailable")
+    let cpu = decimal(temperatures.live.cpuC).map { L10n.format("common.celsius", $0) } ?? L10n.text("common.unavailable")
     return [
-      "Заряд: \(charge)", "Мощность: \(decimal(source == .ac ? reading.inputWatts : (source == .battery ? reading.watts : nil), suffix: " Вт"))",
-      "CPU: \(decimal(temperatures.live.cpuC, suffix: " °C"))",
+      L10n.format("tray.charge", charge as NSString),
+      L10n.format("tray.power", power as NSString),
+      L10n.format("tray.cpu", cpu as NSString),
     ]
   }
 
   func update(reading: Reading, temperatures: Temperatures, source: Supply) {
+    latestReading = reading
+    latestTemperatures = temperatures
+    latestSource = source
     let titles = Self.readingTitles(reading: reading, temperatures: temperatures, source: source)
     chargeItem.title = titles[0]
     powerItem.title = titles[1]
     cpuItem.title = titles[2]
+  }
+
+  @objc private func localizationChanged(_ notification: Notification) {
+    guard Thread.isMainThread else {
+      DispatchQueue.main.async { [weak self] in self?.applyLocalizationChange() }
+      return
+    }
+    applyLocalizationChange()
+  }
+
+  private func applyLocalizationChange() {
+    L10n.current.reloadBundles()
+    rebuildLocalizedUI()
   }
 
   @objc private func openDashboard() { actions.openDashboard() }
@@ -267,7 +339,7 @@ if serviceMode || args.dropFirst().first == "--startup" {
   umask(0o077)
   guard Startup.installed(Bundle.main.bundleURL) else {
     let alert = NSAlert()
-    alert.messageText = "Сначала скопируйте приложение в Applications."
+    alert.messageText = L10n.text("startup.installInApplications")
     alert.runModal()
     exit(77)
   }

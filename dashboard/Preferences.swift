@@ -105,12 +105,15 @@ final class PreferencesController: NSObject {
   private var lastAutoStart: NSControl.StateValue = .off
   private var hidden: NSSwitch!
   private var remember: NSSwitch!
+  private var language: NSPopUpButton!
   private var retention: NSStepper!
   private var retentionValue: NSTextField!
   private var archiveLabel: NSTextField!
   private var errorLabel: NSTextField!
+  private var windowLanguage: String?
   var window: NSWindow?
   var onRememberZoomChanged: ((Bool, Double) -> Void)?
+  var onLanguageChanged: ((String) -> Void)?
   var errorMessage: String { errorLabel?.stringValue ?? "" }
   var retentionSummary: String { archiveLabel?.stringValue ?? "" }
 
@@ -138,7 +141,7 @@ final class PreferencesController: NSObject {
       refresh()
       return true
     } catch {
-      showOperationError("Архив изменился или недоступен. Повторите попытку.")
+      showOperationError(L10n.text("settings.error.archiveChanged"))
       return false
     }
   }
@@ -159,6 +162,7 @@ final class PreferencesController: NSObject {
 
   func show() {
     if window == nil { buildWindow() }
+    else if windowLanguage != L10n.language { rebuildWindow() }
     refresh()
     NSApp.activate(ignoringOtherApps: true)
     window?.makeKeyAndOrderFront(nil)
@@ -166,9 +170,9 @@ final class PreferencesController: NSObject {
 
   private func buildWindow() {
     let win = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 570, height: 397),
+      contentRect: NSRect(x: 0, y: 0, width: 570, height: 446),
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    win.title = "Настройки Energy Dashboard"
+    win.title = L10n.text("settings.title")
     win.isReleasedWhenClosed = false
     win.appearance = NSAppearance(named: .darkAqua)
     win.center()
@@ -181,22 +185,47 @@ final class PreferencesController: NSObject {
     stack.translatesAutoresizingMaskIntoConstraints = false
     win.contentView!.addSubview(stack)
 
-    let heading = NSTextField(labelWithString: "Основные")
+    let heading = NSTextField(labelWithString: L10n.text("settings.general"))
     heading.font = .systemFont(ofSize: 17, weight: .semibold)
     stack.addArrangedSubview(heading)
-    stack.addArrangedSubview(label("Поведение приложения при входе и работа с графиками", secondary: true))
+    stack.addArrangedSubview(label(L10n.text("settings.general.detail"), secondary: true))
 
-    autoStart = toggle("Включить автозапуск", action: #selector(toggleAutoStart))
-    stack.addArrangedSubview(row(autoStart, detail: "Запускать Energy Dashboard после входа в macOS"))
-    hidden = toggle("При автозапуске не открывать окно", action: #selector(toggleHidden))
-    stack.addArrangedSubview(row(hidden, detail: "Значок в меню виден только при работающем мониторинге", indent: 14))
-    remember = toggle("Запоминать масштабирование", action: #selector(toggleRemember))
-    stack.addArrangedSubview(row(remember, detail: "Восстанавливать только степень масштаба, без позиции"))
+    language = NSPopUpButton(frame: .zero, pullsDown: false)
+    for available in L10n.languages {
+      language.addItem(withTitle: available.name)
+      language.lastItem?.representedObject = available.identifier
+    }
+    if let selected = language.itemArray.first(where: {
+      ($0.representedObject as? String) == L10n.language
+    }) {
+      language.select(selected)
+    }
+    language.target = self
+    language.action = #selector(changeLanguage)
+    language.toolTip = L10n.text("settings.language.detail")
+    language.setAccessibilityLabel(L10n.text("settings.language"))
+    language.widthAnchor.constraint(equalToConstant: 170).isActive = true
+    stack.addArrangedSubview(row(
+      title: L10n.text("settings.language"), detail: L10n.text("settings.language.detail"),
+      control: language))
 
-    let history = NSTextField(labelWithString: "История")
+    autoStart = toggle(L10n.text("settings.autostart"), action: #selector(toggleAutoStart))
+    stack.addArrangedSubview(row(
+      title: autoStart.toolTip ?? "", detail: L10n.text("settings.autostart.detail"),
+      control: autoStart))
+    hidden = toggle(L10n.text("settings.launchHidden"), action: #selector(toggleHidden))
+    stack.addArrangedSubview(row(
+      title: hidden.toolTip ?? "", detail: L10n.text("settings.launchHidden.detail"),
+      control: hidden, indent: 14))
+    remember = toggle(L10n.text("settings.rememberZoom"), action: #selector(toggleRemember))
+    stack.addArrangedSubview(row(
+      title: remember.toolTip ?? "", detail: L10n.text("settings.rememberZoom.detail"),
+      control: remember))
+
+    let history = NSTextField(labelWithString: L10n.text("settings.history"))
     history.font = .systemFont(ofSize: 16, weight: .semibold)
     stack.addArrangedSubview(history)
-    retentionValue = NSTextField(labelWithString: "30 дней")
+    retentionValue = NSTextField(labelWithString: formatDays(30))
     retentionValue.alignment = .right
     retentionValue.widthAnchor.constraint(equalToConstant: 70).isActive = true
     retention = NSStepper()
@@ -207,17 +236,19 @@ final class PreferencesController: NSObject {
     retention.autorepeat = false
     retention.target = self
     retention.action = #selector(changeRetention)
+    retention.toolTip = L10n.text("settings.retention.stepper.tooltip")
+    retention.setAccessibilityLabel(L10n.text("settings.retention.label"))
     let controls = NSStackView(views: [retentionValue, retention])
     controls.orientation = .horizontal
     controls.alignment = .centerY
-    let retentionRow = NSStackView(views: [label("Хранить историю"), NSView(), controls])
+    let retentionRow = NSStackView(views: [label(L10n.text("settings.retention.label")), NSView(), controls])
     retentionRow.orientation = .horizontal
     retentionRow.alignment = .centerY
     retentionRow.widthAnchor.constraint(equalToConstant: 514).isActive = true
     stack.addArrangedSubview(retentionRow)
     archiveLabel = label("", secondary: true)
     stack.addArrangedSubview(archiveLabel)
-    stack.addArrangedSubview(label("Оперативные данные за 24 часа в RAM в этот срок не входят.", secondary: true))
+    stack.addArrangedSubview(label(L10n.text("settings.retention.ramExclusion"), secondary: true))
 
     errorLabel = label("", secondary: true)
     errorLabel.textColor = .systemRed
@@ -231,6 +262,19 @@ final class PreferencesController: NSObject {
       stack.bottomAnchor.constraint(equalTo: win.contentView!.bottomAnchor),
     ])
     window = win
+    windowLanguage = L10n.language
+  }
+
+  private func rebuildWindow() {
+    let oldWindow = window
+    let wasVisible = oldWindow?.isVisible == true
+    let origin = oldWindow?.frame.origin
+    oldWindow?.orderOut(nil)
+    window = nil
+    buildWindow()
+    if let origin { window?.setFrameOrigin(origin) }
+    refresh()
+    if wasVisible { window?.makeKeyAndOrderFront(nil) }
   }
 
   private func label(_ text: String, secondary: Bool = false) -> NSTextField {
@@ -248,8 +292,8 @@ final class PreferencesController: NSObject {
     return control
   }
 
-  private func row(_ control: NSSwitch, detail: String, indent: CGFloat = 0) -> NSView {
-    let copy = NSStackView(views: [label(control.toolTip ?? ""), label(detail, secondary: true)])
+  private func row(title: String, detail: String, control: NSView, indent: CGFloat = 0) -> NSView {
+    let copy = NSStackView(views: [label(title), label(detail, secondary: true)])
     copy.orientation = .vertical
     copy.alignment = .leading
     copy.spacing = 2
@@ -273,13 +317,13 @@ final class PreferencesController: NSObject {
     hidden.state = lastAutoStart == .on && preferences.launchHidden ? .on : .off
     remember.state = preferences.rememberZoom ? .on : .off
     retention.integerValue = preferences.retentionDays
-    retentionValue.stringValue = "\(preferences.retentionDays) дней"
+    retentionValue.stringValue = formatDays(preferences.retentionDays)
     refreshArchiveSummary()
     switch status {
     case nil:
-      errorLabel.stringValue = "Не удалось проверить автозапуск. Откройте настройки ещё раз."
+      errorLabel.stringValue = L10n.text("settings.error.autostartUnavailable")
     case .requiresApproval:
-      errorLabel.stringValue = "Автозапуск требует подтверждения в Системных настройках → Объекты входа."
+      errorLabel.stringValue = L10n.text("settings.error.autostartApproval")
     case .notFound:
       errorLabel.stringValue = ""
     default:
@@ -313,23 +357,39 @@ final class PreferencesController: NSObject {
     onRememberZoomChanged?(preferences.rememberZoom, preferences.zoomDegree)
   }
 
+  @objc private func changeLanguage() {
+    guard let identifier = language.selectedItem?.representedObject as? String else { return }
+    setLanguage(identifier)
+  }
+
+  func setLanguage(_ identifier: String) {
+    guard L10n.languages.contains(where: { $0.identifier == identifier }),
+      identifier != L10n.language else { return }
+    L10n.language = identifier
+    let selected = L10n.language
+    rebuildWindow()
+    onLanguageChanged?(selected)
+  }
+
   @objc private func changeRetention() {
     let proposed = max(1, min(3650, retention.integerValue))
     let accepted = setRetentionDays(proposed) { preview in
       let alert = NSAlert()
-      alert.messageText = "Удалить старую историю?"
-      alert.informativeText = "Будут удалены \(preview.count) закрытые сессии (\(formatBytes(preview.bytes))). Действие необратимо."
+      alert.messageText = L10n.text("settings.retention.delete.title")
+      alert.informativeText = L10n.format(
+        "settings.retention.delete.detail", formatCount(preview.count, stem: "settings.closedSessions"),
+        formatBytes(preview.bytes))
       alert.alertStyle = .warning
-      alert.addButton(withTitle: "Отмена")
-      alert.addButton(withTitle: "Удалить").hasDestructiveAction = true
+      alert.addButton(withTitle: L10n.text("common.cancel"))
+      alert.addButton(withTitle: L10n.text("common.delete")).hasDestructiveAction = true
       return alert.runModal() == .alertSecondButtonReturn
     }
     guard accepted else {
       retention.integerValue = preferences.retentionDays
-      retentionValue.stringValue = "\(preferences.retentionDays) дней"
+      retentionValue.stringValue = formatDays(preferences.retentionDays)
       return
     }
-    retentionValue.stringValue = "\(preferences.retentionDays) дней"
+    retentionValue.stringValue = formatDays(preferences.retentionDays)
     refreshArchiveSummary()
     DispatchQueue.main.asyncAfter(deadline: .now() + 11) { [weak self] in
       if self?.window?.isVisible == true { self?.refreshArchiveSummary() }
@@ -339,11 +399,40 @@ final class PreferencesController: NSObject {
   private func refreshArchiveSummary() {
     guard let current = try? HistoryRetention.preview(directory: archiveDirectory, days: nil),
       let old = try? HistoryRetention.preview(directory: archiveDirectory, days: preferences.retentionDays)
-    else { archiveLabel.stringValue = "Архив недоступен"; return }
-    archiveLabel.stringValue = "Сейчас: \(current.count) сессий · \(formatBytes(current.bytes))   Старше срока: \(old.count) · \(formatBytes(old.bytes))"
+    else { archiveLabel.stringValue = L10n.text("settings.archive.unavailable"); return }
+    archiveLabel.stringValue = L10n.format(
+      "settings.archive.summary", formatCount(current.count, stem: "settings.sessions"),
+      formatBytes(current.bytes), formatCount(old.count, stem: "settings.sessions"),
+      formatBytes(old.bytes))
+  }
+
+  private func formatDays(_ days: Int) -> String {
+    L10n.plural("settings.retention.days", count: days)
+  }
+
+  private func formatCount(_ count: Int, stem: String) -> String {
+    L10n.plural(stem, count: count)
+  }
+
+  private func formatInteger(_ value: Int) -> String {
+    let formatter = NumberFormatter()
+    formatter.locale = L10n.locale
+    formatter.numberStyle = .decimal
+    formatter.maximumFractionDigits = 0
+    return formatter.string(from: NSNumber(value: value)) ?? String(value)
   }
 
   private func formatBytes(_ bytes: UInt64) -> String {
-    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary)
+    let value = Double(bytes)
+    let units: [(threshold: Double, divisor: Double, key: String)] = [
+      (1_099_511_627_776, 1_099_511_627_776, "common.bytes.tebibytes"),
+      (1_073_741_824, 1_073_741_824, "common.bytes.gibibytes"),
+      (1_048_576, 1_048_576, "common.bytes.mebibytes"),
+      (1_024, 1_024, "common.bytes.kibibytes"),
+    ]
+    if let unit = units.first(where: { value >= $0.threshold }) {
+      return L10n.format(unit.key, value / unit.divisor)
+    }
+    return L10n.format("common.bytes.bytes", formatInteger(Int(bytes)))
   }
 }

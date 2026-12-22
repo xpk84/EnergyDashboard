@@ -341,21 +341,25 @@ private enum EDArchiveParser {
   private let controls = EDArchiveFlippedView(frame: .zero)
   private let side = EDArchiveFlippedView(frame: .zero)
   private let session = NSPopUpButton(frame: .zero, pullsDown: false)
-  private let follow = NSButton(title: "Последняя", target: nil, action: nil)
-  private let compare = NSButton(title: "Сравнить", target: nil, action: nil)
+  private let follow = NSButton(title: L10n.text("archive.action.latest"), target: nil, action: nil)
+  private let compare = NSButton(title: L10n.text("archive.action.compare"), target: nil, action: nil)
   private let ranges = NSSegmentedControl(
-    labels: ["Вся сессия", "Начало", "Конец"],
+    labels: [
+      L10n.text("archive.range.all"),
+      L10n.text("archive.range.start"),
+      L10n.text("archive.range.end"),
+    ],
     trackingMode: .selectOne,
     target: nil,
     action: nil
   )
-  private let heading = NSTextField(labelWithString: "Сессии")
-  private let subheading = NSTextField(labelWithString: "Локальный CSV-архив")
+  private let heading = NSTextField(labelWithString: L10n.text("archive.sidebar.sessions"))
+  private let subheading = NSTextField(labelWithString: L10n.text("archive.sidebar.localCsv"))
   private let sessionScroll = NSScrollView(frame: .zero)
   private let sessionList = EDArchiveFlippedStackView(frame: .zero)
   private let stages = NSTextField(wrappingLabelWithString: "")
   private let comparison = NSTextField(wrappingLabelWithString: "")
-  private let empty = NSTextField(labelWithString: "Ожидание архивных CSV…")
+  private let empty = NSTextField(labelWithString: L10n.text("archive.empty.waitingCsv"))
   private var statLabels: [NSTextField] = []
   private var statValues: [NSTextField] = []
   private var statDetails: [NSTextField] = []
@@ -418,7 +422,7 @@ private enum EDArchiveParser {
     addSubview(controls)
     session.identifier = NSUserInterfaceItemIdentifier("archive.session")
     session.font = .systemFont(ofSize: 11)
-    session.setAccessibilityLabel("Архивная сессия")
+    session.setAccessibilityLabel(L10n.text("archive.accessibility.session"))
     controls.addSubview(session)
     follow.identifier = NSUserInterfaceItemIdentifier("archive.follow")
     follow.bezelStyle = .rounded
@@ -502,7 +506,7 @@ private enum EDArchiveParser {
     color: NSColor,
     weight: NSFont.Weight = .regular
   ) -> NSTextField {
-    let field = NSTextField(labelWithString: "—")
+    let field = NSTextField(labelWithString: L10n.text("common.unavailable"))
     field.font = .systemFont(ofSize: size, weight: weight)
     field.textColor = color
     field.lineBreakMode = .byTruncatingTail
@@ -637,7 +641,7 @@ private enum EDArchiveParser {
     displayedMode = min(2, max(0, mode))
     compareVisible = false
     comparison.isHidden = true
-    compare.title = "Сравнить"
+    compare.title = L10n.text("archive.action.compare")
     range = 0
     ranges.selectedSegment = 0
     render()
@@ -673,7 +677,9 @@ private enum EDArchiveParser {
   @objc private func toggleCompare(_ sender: NSButton) {
     compareVisible.toggle()
     comparison.isHidden = !compareVisible
-    compare.title = compareVisible ? "К графикам" : "Сравнить"
+    compare.title = compareVisible
+      ? L10n.text("archive.action.backToCharts")
+      : L10n.text("archive.action.compare")
     if compareVisible { updateComparison() }
   }
 
@@ -704,8 +710,12 @@ private enum EDArchiveParser {
     follow.isHidden = list.isEmpty
     compare.isHidden = list.count < 2
     ranges.isHidden = current == nil
-    heading.stringValue = displayedMode == 0 ? "Сессии разряда" : "Сессии зарядки"
-    subheading.stringValue = displayedMode == 2 ? "Исторический энергобаланс" : "Локальный CSV-архив"
+    heading.stringValue = displayedMode == 0
+      ? L10n.text("archive.sidebar.dischargeSessions")
+      : L10n.text("archive.sidebar.chargeSessions")
+    subheading.stringValue = displayedMode == 2
+      ? L10n.text("archive.sidebar.historicalEnergyBalance")
+      : L10n.text("archive.sidebar.localCsv")
     rebuildSessionList(list: list, current: current)
     updateStages(session: current)
     updateKPI(session: current, point: current?.points.last)
@@ -725,42 +735,42 @@ private enum EDArchiveParser {
     let plots: [EDPlot]
     if displayedMode == 0 {
       plots = [
-        EDPlot(title: "Заряд и мощность", lines: [
-          EDLine(name: "macOS", color: blue, values: displayedPoints.map { $0.ui }),
-          EDLine(name: "Контроллер", color: green, values: displayedPoints.map(\.raw), dashed: true),
-          EDLine(name: "Мощность, Вт", color: orange, values: displayedPoints.map(\.power)),
+        EDPlot(title: L10n.text("archive.chart.chargeAndPower"), lines: [
+          EDLine(name: L10n.text("archive.series.macos"), color: blue, values: displayedPoints.map { $0.ui }),
+          EDLine(name: L10n.text("archive.series.controller"), color: green, values: displayedPoints.map(\.raw), dashed: true),
+          EDLine(name: L10n.text("archive.series.powerWatts"), color: orange, values: displayedPoints.map(\.power)),
         ]),
-        EDPlot(title: "Расхождение · п. п.", lines: [
-          EDLine(name: "macOS − контроллер", color: purple, values: displayedPoints.map(\.delta)),
+        EDPlot(title: L10n.text("archive.chart.deltaPercentagePoints"), lines: [
+          EDLine(name: L10n.text("archive.series.macosMinusController"), color: purple, values: displayedPoints.map(\.delta)),
         ]),
-        EDPlot(title: "Температура · °C", lines: [
-          EDLine(name: "Батарея", color: cyan, values: displayedPoints.map(\.batteryTemperature), dashed: true),
-          EDLine(name: "CPU", color: red, values: displayedPoints.map(\.cpuTemperature)),
+        EDPlot(title: L10n.text("archive.chart.temperatureCelsius"), lines: [
+          EDLine(name: L10n.text("archive.series.battery"), color: cyan, values: displayedPoints.map(\.batteryTemperature), dashed: true),
+          EDLine(name: L10n.text("archive.series.cpu"), color: red, values: displayedPoints.map(\.cpuTemperature)),
         ]),
       ]
     } else if displayedMode == 1 {
       plots = [
-        EDPlot(title: "Заряд и мощность", lines: [
-          EDLine(name: "macOS", color: blue, values: displayedPoints.map { $0.ui }),
-          EDLine(name: "Контроллер", color: green, values: displayedPoints.map(\.raw), dashed: true),
-          EDLine(name: "В аккумулятор", color: orange, values: displayedPoints.map(\.charge)),
+        EDPlot(title: L10n.text("archive.chart.chargeAndPower"), lines: [
+          EDLine(name: L10n.text("archive.series.macos"), color: blue, values: displayedPoints.map { $0.ui }),
+          EDLine(name: L10n.text("archive.series.controller"), color: green, values: displayedPoints.map(\.raw), dashed: true),
+          EDLine(name: L10n.text("archive.series.toBattery"), color: orange, values: displayedPoints.map(\.charge)),
         ]),
-        EDPlot(title: "Температура · °C", lines: [
-          EDLine(name: "Батарея", color: cyan, values: displayedPoints.map(\.batteryTemperature), dashed: true),
-          EDLine(name: "CPU", color: red, values: displayedPoints.map(\.cpuTemperature)),
+        EDPlot(title: L10n.text("archive.chart.temperatureCelsius"), lines: [
+          EDLine(name: L10n.text("archive.series.battery"), color: cyan, values: displayedPoints.map(\.batteryTemperature), dashed: true),
+          EDLine(name: L10n.text("archive.series.cpu"), color: red, values: displayedPoints.map(\.cpuTemperature)),
         ]),
       ]
     } else {
       plots = [
-        EDPlot(title: "Распределение мощности · Вт", lines: [
-          EDLine(name: "На входе", color: orange, values: displayedPoints.map(\.input)),
-          EDLine(name: "В аккумулятор", color: green, values: displayedPoints.map(\.charge)),
-          EDLine(name: "Остальная нагрузка", color: blue, values: displayedPoints.map(\.rest)),
-          EDLine(name: "Номинал", color: NSColor(calibratedWhite: 0.78, alpha: 1), values: displayedPoints.map(\.limit), dashed: true),
+        EDPlot(title: L10n.text("archive.chart.powerDistributionWatts"), lines: [
+          EDLine(name: L10n.text("archive.series.input"), color: orange, values: displayedPoints.map(\.input)),
+          EDLine(name: L10n.text("archive.series.toBattery"), color: green, values: displayedPoints.map(\.charge)),
+          EDLine(name: L10n.text("archive.series.otherLoad"), color: blue, values: displayedPoints.map(\.rest)),
+          EDLine(name: L10n.text("archive.series.rated"), color: NSColor(calibratedWhite: 0.78, alpha: 1), values: displayedPoints.map(\.limit), dashed: true),
         ]),
-        EDPlot(title: "Температура · °C", lines: [
-          EDLine(name: "Батарея", color: cyan, values: displayedPoints.map(\.batteryTemperature), dashed: true),
-          EDLine(name: "CPU", color: red, values: displayedPoints.map(\.cpuTemperature)),
+        EDPlot(title: L10n.text("archive.chart.temperatureCelsius"), lines: [
+          EDLine(name: L10n.text("archive.series.battery"), color: cyan, values: displayedPoints.map(\.batteryTemperature), dashed: true),
+          EDLine(name: L10n.text("archive.series.cpu"), color: red, values: displayedPoints.map(\.cpuTemperature)),
         ]),
       ]
     }
@@ -788,33 +798,87 @@ private enum EDArchiveParser {
   private func updateKPI(session: EDArchiveSession?, point: EDArchivePoint?) {
     guard let session, let first = session.points.first, let last = session.points.last else {
       setStats([
-        ("Архив", "—", "Нет данных"), ("Сессии", "0", "Ожидание CSV"),
-        ("Замеры", "0", "Локально"), ("Ошибки", "\(feedErrors + invalidNames.count)", "Чтение"),
+        (L10n.text("archive.kpi.archive"), L10n.text("common.unavailable"), L10n.text("archive.kpi.noData")),
+        (L10n.text("archive.kpi.sessions"), integer(0.0), L10n.text("archive.kpi.waitingCsv")),
+        (L10n.text("archive.kpi.measurements"), integer(0.0), L10n.text("archive.kpi.local")),
+        (
+          L10n.text("archive.kpi.errors"),
+          integer(Double(feedErrors + invalidNames.count)),
+          L10n.text("archive.kpi.reading")
+        ),
       ])
       return
     }
     let selected = point ?? last
     if displayedMode == 0 {
       setStats([
-        ("Заряд macOS", "\(integer(first.ui))% → \(integer(last.ui))%", dateAndTime(session.start)),
-        ("На батарее", duration(session.stop - session.start), session.sleepSeconds > 0 ? "Сон · \(duration(session.sleepSeconds))" : "Без сна"),
-        ("Средняя мощность", unit(session.averagePower, "Вт"), "Без учёта сна"),
-        ("Расход энергии", unit(session.wattHours, "Вт·ч"), "\(session.points.count) замеров"),
+        (
+          L10n.text("archive.kpi.macosCharge"),
+          L10n.format("archive.value.percentRange", integer(first.ui), integer(last.ui)),
+          dateAndTime(session.start)
+        ),
+        (
+          L10n.text("archive.kpi.onBattery"),
+          duration(session.stop - session.start),
+          session.sleepSeconds > 0
+            ? L10n.format("archive.detail.sleepDuration", duration(session.sleepSeconds))
+            : L10n.text("archive.detail.noSleep")
+        ),
+        (
+          L10n.text("archive.kpi.averagePower"),
+          unit(session.averagePower, "archive.unit.watt"),
+          L10n.text("archive.detail.excludingSleep")
+        ),
+        (
+          L10n.text("archive.kpi.energyUsed"),
+          unit(session.wattHours, "archive.unit.wattHour"),
+          measurementCount(session.points.count)
+        ),
       ])
     } else if displayedMode == 1 {
-      let state = session.closed ? (session.event == "full" ? "Заряжено" : "Запись завершена") : session.paused ? "Пауза" : session.asleep ? "Сон" : "Нет метки завершения"
+      let state = session.closed
+        ? L10n.text(session.event == "full" ? "archive.state.charged" : "archive.state.recordingComplete")
+        : session.paused
+          ? L10n.text("archive.state.paused")
+          : session.asleep
+            ? L10n.text("archive.state.sleeping")
+            : L10n.text("archive.state.noCompletionMarker")
       setStats([
-        ("Заряд macOS", "\(integer(first.ui))% → \(integer(last.ui))%", state),
-        ("Время зарядки", duration(session.stop - session.start), "\(session.points.count) замеров"),
-        ("В аккумулятор", unit(selected.charge, "Вт"), time(selected.time)),
-        ("До полного", selected.eta.map { "\(integer($0)) мин" } ?? "—", "Прогноз контроллера"),
+        (
+          L10n.text("archive.kpi.macosCharge"),
+          L10n.format("archive.value.percentRange", integer(first.ui), integer(last.ui)),
+          state
+        ),
+        (
+          L10n.text("archive.kpi.chargingTime"),
+          duration(session.stop - session.start),
+          measurementCount(session.points.count)
+        ),
+        (L10n.text("archive.kpi.toBattery"), unit(selected.charge, "archive.unit.watt"), time(selected.time)),
+        (
+          L10n.text("archive.kpi.untilFull"),
+          selected.eta.map { L10n.format("archive.duration.minutesOnly", integer($0)) } ?? L10n.text("common.unavailable"),
+          L10n.text("archive.detail.controllerEstimate")
+        ),
       ])
     } else {
       setStats([
-        ("На входе MacBook", unit(selected.input, "Вт"), "От адаптера"),
-        ("В аккумулятор", unit(selected.charge, "Вт"), "Заряд \(integer(selected.ui))%"),
-        ("Остальная нагрузка", unit(selected.rest, "Вт"), "По разнице"),
-        ("Адаптер", unit(selected.limit, "Вт", digits: 0), time(selected.time)),
+        (
+          L10n.text("archive.kpi.macbookInput"),
+          unit(selected.input, "archive.unit.watt"),
+          L10n.text("archive.detail.fromAdapter")
+        ),
+        (
+          L10n.text("archive.kpi.toBattery"),
+          unit(selected.charge, "archive.unit.watt"),
+          L10n.format("archive.detail.chargePercent", integer(selected.ui))
+        ),
+        (
+          L10n.text("archive.kpi.otherLoad"),
+          unit(selected.rest, "archive.unit.watt"),
+          L10n.text("archive.detail.byDifference")
+        ),
+        (L10n.text("archive.kpi.adapter"), unit(selected.limit, "archive.unit.watt", digits: 0), time(selected.time)),
       ])
     }
   }
@@ -833,7 +897,15 @@ private enum EDArchiveParser {
       view.removeFromSuperview()
     }
     for (index, item) in list.enumerated() {
-      let title = "\(dateAndTime(item.start))   \(integer(item.points.first?.ui)) → \(integer(item.points.last?.ui))%\n\(duration(item.stop - item.start)) · \(item.points.count) замеров · \(item.closed ? "завершена" : "идёт запись")"
+      let title = L10n.format(
+        "archive.session.row",
+        dateAndTime(item.start),
+        integer(item.points.first?.ui),
+        integer(item.points.last?.ui),
+        duration(item.stop - item.start),
+        measurementCount(item.points.count),
+        L10n.text(item.closed ? "archive.state.complete" : "archive.state.recording")
+      )
       let button = NSButton(title: title, target: self, action: #selector(selectFromList(_:)))
       button.tag = index
       button.bezelStyle = .inline
@@ -897,18 +969,39 @@ private enum EDArchiveParser {
         first = point
       }
     }
-    var lines = ["Скорость по диапазонам      п. п./ч"]
+    var lines = [L10n.text("archive.stages.rateHeader")]
     lines.append(contentsOf: parts.map {
-      "\(integer($0.0))–\(integer($0.1))%   \(duration($0.2))   \(decimal($0.3, digits: 1)) п. п./ч"
+      L10n.format(
+        "archive.stages.rateRow",
+        integer($0.0),
+        integer($0.1),
+        duration($0.2),
+        decimal($0.3, digits: 1),
+        L10n.text("archive.unit.percentagePointsPerHour")
+      )
     })
-    if parts.isEmpty { lines.append("Пока нет пройденных диапазонов · п. п./ч") }
+    if parts.isEmpty {
+      lines.append(L10n.format(
+        "archive.stages.noCompletedRanges",
+        L10n.text("archive.unit.percentagePointsPerHour")
+      ))
+    }
     if displayedMode == 2, let selected {
       lines.append("")
-      lines.append("Баланс в \(time(selected.time))")
-      lines.append("Заряд \(unit(selected.charge, "Вт"))")
-      lines.append("Остальная нагрузка \(unit(selected.rest, "Вт"))")
+      lines.append(L10n.format("archive.stages.balanceAt", time(selected.time)))
+      lines.append(L10n.format(
+        "archive.stages.charge",
+        unit(selected.charge, "archive.unit.watt")
+      ))
+      lines.append(L10n.format(
+        "archive.stages.otherLoad",
+        unit(selected.rest, "archive.unit.watt")
+      ))
       if let limit = selected.limit, let input = selected.input {
-        lines.append("До номинала \(decimal(max(0, limit - input))) Вт")
+        lines.append(L10n.format(
+          "archive.stages.headroom",
+          unit(max(0, limit - input), "archive.unit.watt")
+        ))
       }
     }
     stages.stringValue = lines.joined(separator: "\n")
@@ -918,10 +1011,13 @@ private enum EDArchiveParser {
   private func updateComparison() {
     let list = displayedMode == 0 ? discharges : charges
     guard !list.isEmpty else {
-      comparison.stringValue = "Для сравнения нужна ещё одна сессия."
+      comparison.stringValue = L10n.text("archive.comparison.needsAnotherSession")
       return
     }
-    var lines = ["Сравнение сессий", "Первая колонка — выбранная сессия; прочерк означает недостаточно данных."]
+    var lines = [
+      L10n.text("archive.comparison.title"),
+      L10n.text("archive.comparison.explanation"),
+    ]
     let ordered: [EDArchiveSession]
     if let current = currentSession() {
       ordered = [current] + list.filter { $0.name != current.name }
@@ -931,68 +1027,114 @@ private enum EDArchiveParser {
     for item in ordered {
       let first = item.points.first
       let last = item.points.last
-      let charge = first.flatMap { a in last.map { "\(integer(a.ui)) → \(integer($0.ui))%" } } ?? "—"
+      let charge = first.flatMap { first in
+        last.map { L10n.format("archive.value.percentRange", integer(first.ui), integer($0.ui)) }
+      } ?? L10n.text("common.unavailable")
       if item.kind == .discharge {
-        lines.append("\(item.name) | \(dateAndTime(item.start)) | \(charge) | \(duration(item.stop - item.start)) | \(unit(item.averagePower, "Вт")) | \(unit(item.wattHours, "Вт·ч"))")
+        lines.append(L10n.format(
+          "archive.comparison.dischargeRow",
+          item.name,
+          dateAndTime(item.start),
+          charge,
+          duration(item.stop - item.start),
+          unit(item.averagePower, "archive.unit.watt"),
+          unit(item.wattHours, "archive.unit.wattHour")
+        ))
       } else {
-        lines.append("\(item.name) | \(dateAndTime(item.start)) | \(charge) | \(duration(item.stop - item.start)) | \(unit(item.wattHours, "Вт·ч")) | \(item.points.count) замеров")
+        lines.append(L10n.format(
+          "archive.comparison.chargeRow",
+          item.name,
+          dateAndTime(item.start),
+          charge,
+          duration(item.stop - item.start),
+          unit(item.wattHours, "archive.unit.wattHour"),
+          measurementCount(item.points.count)
+        ))
       }
     }
     comparison.stringValue = lines.joined(separator: "\n")
   }
 
   private func emitStatus() {
-    var pieces = ["Локальный архив", "Разряд: \(discharges.count)", "Заряд: \(charges.count)"]
+    var pieces = [
+      L10n.text("archive.status.localArchive"),
+      L10n.format("archive.status.dischargeCount", discharges.count),
+      L10n.format("archive.status.chargeCount", charges.count),
+    ]
     let unread = feedErrors + invalidNames.count
-    if unread > 0 { pieces.append("Не прочитано: \(unread)") }
+    if unread > 0 { pieces.append(L10n.format("archive.status.unreadCount", unread)) }
     if let current = currentSession() {
-      pieces.append("\(current.points.count) замеров")
+      pieces.append(measurementCount(current.points.count))
       if batteryActive, displayedMode == 0, current.name == discharges.first?.name, !current.closed {
-        pieces.append("идёт запись")
+        pieces.append(L10n.text("archive.state.recording"))
       }
     }
     onStatus?(pieces.joined(separator: " · "))
   }
 
   private func sessionTitle(_ session: EDArchiveSession) -> String {
-    "\(dateAndTime(session.start)) · \(integer(session.points.first?.ui))→\(integer(session.points.last?.ui))%"
+    L10n.format(
+      "archive.session.popupTitle",
+      dateAndTime(session.start),
+      integer(session.points.first?.ui),
+      integer(session.points.last?.ui)
+    )
   }
 
   private func integer(_ value: Double?) -> String {
-    guard let value else { return "—" }
-    return String(Int(value.rounded()))
+    guard let value else { return L10n.text("common.unavailable") }
+    let formatter = NumberFormatter()
+    formatter.locale = L10n.locale
+    formatter.numberStyle = .decimal
+    formatter.usesGroupingSeparator = false
+    formatter.minimumFractionDigits = 0
+    formatter.maximumFractionDigits = 0
+    return formatter.string(from: NSNumber(value: value.rounded())) ?? String(Int(value.rounded()))
   }
 
   private func decimal(_ value: Double?, digits: Int = 2) -> String {
-    guard let value, value.isFinite else { return "—" }
-    return String(format: "%.*f", digits, value)
+    guard let value, value.isFinite else { return L10n.text("common.unavailable") }
+    let formatter = NumberFormatter()
+    formatter.locale = L10n.locale
+    formatter.numberStyle = .decimal
+    formatter.usesGroupingSeparator = false
+    formatter.minimumFractionDigits = digits
+    formatter.maximumFractionDigits = digits
+    return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.*f", digits, value)
   }
 
-  private func unit(_ value: Double?, _ unit: String, digits: Int = 2) -> String {
-    guard value != nil else { return "—" }
-    return "\(decimal(value, digits: digits)) \(unit)"
+  private func unit(_ value: Double?, _ unitKey: String, digits: Int = 2) -> String {
+    guard value != nil else { return L10n.text("common.unavailable") }
+    return L10n.format("archive.value.withUnit", decimal(value, digits: digits), L10n.text(unitKey))
+  }
+
+  private func measurementCount(_ count: Int) -> String {
+    L10n.plural("archive.measurementCount", count: count)
   }
 
   private func duration(_ seconds: Double) -> String {
     let total = max(0, Int(seconds.rounded()))
-    if total < 3_600 { return "\(total / 60) мин \(total % 60) с" }
-    return "\(total / 3_600) ч \((total / 60) % 60) мин"
+    if total < 3_600 {
+      return L10n.format("archive.duration.minutesSeconds", total / 60, total % 60)
+    }
+    return L10n.format("archive.duration.hoursMinutes", total / 3_600, (total / 60) % 60)
   }
 
   private func dateAndTime(_ timestamp: Double) -> String {
     let date = Date(timeIntervalSince1970: timestamp)
     let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "ru_RU")
+    formatter.locale = L10n.locale
     formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
-    formatter.dateFormat = "d MMM yyyy · HH:mm:ss"
+    formatter.dateFormat = L10n.text("archive.dateTime.format")
     return formatter.string(from: date)
   }
 
   private func time(_ timestamp: Double) -> String {
     let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "ru_RU")
+    formatter.locale = L10n.locale
     formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
-    formatter.dateFormat = "HH:mm:ss 'МСК'"
-    return formatter.string(from: Date(timeIntervalSince1970: timestamp))
+    formatter.dateFormat = L10n.text("archive.time.format")
+    let clock = formatter.string(from: Date(timeIntervalSince1970: timestamp))
+    return L10n.format("archive.time.moscow", clock)
   }
 }

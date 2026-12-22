@@ -16,6 +16,7 @@ private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
 }
 
 func runTrayTests() {
+  L10n.language = "en"
   let appURL = URL(fileURLWithPath: "/Fixture/Applications/Energy Dashboard.app", isDirectory: true)
   let executable = appURL.appendingPathComponent("Contents/MacOS/EnergyAgent")
   expect(
@@ -70,17 +71,17 @@ func runTrayTests() {
   ])
   let titles = AgentTray.readingTitles(
     reading: reading, temperatures: Temperatures(cpu: [50, 54]))
-  expect(titles[0] == "Заряд: 87 %", "formats charge in Russian")
-  expect(titles[1] == "Мощность: 15,0 Вт", "formats power in Russian")
+  expect(titles[0] == "Charge: 87 %", "formats charge in default English")
+  expect(titles[1] == "Power: 15.0 W", "formats power in default English")
   let mains = Reading(["Voltage": 12000, "InstantAmperage": 0,
                        "PowerTelemetryData": ["SystemPowerIn": 18500]])
-  expect(AgentTray.readingTitles(reading: mains, temperatures: Temperatures(), source: .ac)[1] == "Мощность: 18,5 Вт",
+  expect(AgentTray.readingTitles(reading: mains, temperatures: Temperatures(), source: .ac)[1] == "Power: 18.5 W",
          "AC input is not the idle battery's zero flow")
-  expect(titles[2] == "CPU: 52,0 °C", "formats CPU temperature in Russian")
+  expect(titles[2] == "CPU: 52.0 °C", "formats CPU temperature in English")
 
   let missing = AgentTray.readingTitles(reading: Reading([:]), temperatures: Temperatures())
   expect(
-    missing == ["Заряд: —", "Мощность: —", "CPU: —"],
+    missing == ["Charge: —", "Power: —", "CPU: —"],
     "uses an em dash for unavailable readings")
 
   let app = NSApplication.shared
@@ -96,9 +97,15 @@ func runTrayTests() {
   expect(tray.statusItem.button?.image != nil, "installs a native energy status item image")
   expect(
     tray.menu.items.map(\.title) == [
+      "Charge: —", "Power: —", "CPU: —", "", "Open Dashboard", "Settings…",
+    ],
+    "installs the default English tray menu")
+  L10n.language = "ru"
+  expect(
+    tray.menu.items.map(\.title) == [
       "Заряд: —", "Мощность: —", "CPU: —", "", "Открыть Dashboard", "Настройки…",
     ],
-    "installs the approved Russian tray menu")
+    "switches the running tray to Russian")
   tray.menu.performActionForItem(at: 4)
   tray.menu.performActionForItem(at: 5)
   expect(dashboardClicks == 1 && settingsClicks == 1, "routes native menu actions")

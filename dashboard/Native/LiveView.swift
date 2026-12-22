@@ -24,7 +24,7 @@ private final class EDLiveDivider: NSView {
 
 private final class EDLiveKPI: NSView {
   let name = NSTextField(labelWithString: "")
-  let value = NSTextField(labelWithString: "—")
+  let value = NSTextField(labelWithString: L10n.text("live.value.unavailable"))
   let detail = NSTextField(labelWithString: "")
 
   init(name: String, color: NSColor, divided: Bool) {
@@ -117,15 +117,15 @@ private final class EDLiveProcessScrollView: NSScrollView {
 final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
   static let maximumSamples = 8_640
   static let maximumProcesses = 60
-  static let footerStatus = "Локальный агент · 24 часа в RAM"
+  static var footerStatus: String { L10n.text("live.footer.status") }
 
   let charts = EDCharts(frame: .zero)
   let kpiStrip = NSStackView()
   let processTable = NSTableView()
   private let processScroll = EDLiveProcessScrollView()
-  private let emptyLabel = NSTextField(labelWithString: "Ожидание оперативных данных…")
+  private let emptyLabel = NSTextField(labelWithString: L10n.text("live.empty.waiting"))
   private let processPanel = NSView()
-  private let processPlaceholder = NSTextField(labelWithString: "Процессы в выбранный момент")
+  private let processPlaceholder = NSTextField(labelWithString: L10n.text("live.processes.title"))
   private let timeLabel = NSTextField(labelWithString: "")
   private let content = NSView()
   private let kpis: [EDLiveKPI]
@@ -151,10 +151,10 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
   override init(frame frameRect: NSRect) {
     kpis = [
-      EDLiveKPI(name: "На входе MacBook", color: EDLivePalette.orange, divided: false),
-      EDLiveKPI(name: "Аккумулятор", color: EDLivePalette.green, divided: true),
-      EDLiveKPI(name: "Температура CPU", color: EDLivePalette.pink, divided: true),
-      EDLiveKPI(name: "Процессы", color: .labelColor, divided: true),
+      EDLiveKPI(name: L10n.text("live.kpi.input"), color: EDLivePalette.orange, divided: false),
+      EDLiveKPI(name: L10n.text("live.kpi.battery"), color: EDLivePalette.green, divided: true),
+      EDLiveKPI(name: L10n.text("live.kpi.cpuTemperature"), color: EDLivePalette.pink, divided: true),
+      EDLiveKPI(name: L10n.text("live.kpi.processes"), color: .labelColor, divided: true),
     ]
     super.init(frame: frameRect)
     buildView()
@@ -301,11 +301,11 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
       point.powerState == .fresh || point.powerState == .reset ? point.inputWatts : nil
     }
     var battery = EDLine(
-      name: "Аккумулятор", color: EDLivePalette.green,
+      name: L10n.text("live.chart.line.batteryPower"), color: EDLivePalette.green,
       values: points.map(\.batteryWatts))
     battery.dashed = true
     var batteryTemperature = EDLine(
-      name: "Батарея", color: EDLivePalette.cyan,
+      name: L10n.text("live.chart.line.batteryTemperature"), color: EDLivePalette.cyan,
       values: points.map(\.batteryC))
     batteryTemperature.dashed = true
     charts.display(
@@ -314,16 +314,16 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
       groups: groups,
       plots: [
         EDPlot(
-          title: "Мощность · Вт",
+          title: L10n.text("live.chart.power.title"),
           lines: [
-            EDLine(name: "Вход MacBook", color: EDLivePalette.orange, values: input),
+            EDLine(name: L10n.text("live.chart.line.macBookInput"), color: EDLivePalette.orange, values: input),
             battery,
           ]),
         EDPlot(
-          title: "Температура · °C",
+          title: L10n.text("live.chart.temperature.title"),
           lines: [
             batteryTemperature,
-            EDLine(name: "CPU", color: EDLivePalette.pink, values: points.map(\.cpuC)),
+            EDLine(name: L10n.text("live.chart.line.cpu"), color: EDLivePalette.pink, values: points.map(\.cpuC)),
           ]),
       ])
   }
@@ -409,33 +409,40 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
   private func updateKPI(_ point: EDLivePoint) {
     let input = point.powerState == .fresh || point.powerState == .reset ? point.inputWatts : nil
     kpis[0].value.stringValue = Self.power(input)
-    kpis[0].detail.stringValue = point.powerState == .fresh ? "Свежий замер" : "Нет свежего замера"
+    kpis[0].detail.stringValue = L10n.text(
+      point.powerState == .fresh ? "live.kpi.input.fresh" : "live.kpi.input.stale")
     kpis[1].value.stringValue = Self.power(point.batteryWatts)
     if let battery = point.batteryWatts {
-      kpis[1].detail.stringValue = battery > 0 ? "Заряжается" : battery < 0 ? "Разряжается" : "Нет обмена"
+      let key = battery > 0
+        ? "live.kpi.battery.charging"
+        : battery < 0 ? "live.kpi.battery.discharging" : "live.kpi.battery.idle"
+      kpis[1].detail.stringValue = L10n.text(key)
     } else {
-      kpis[1].detail.stringValue = "Нет замера"
+      kpis[1].detail.stringValue = L10n.text("live.kpi.battery.unavailable")
     }
-    kpis[2].value.stringValue = point.cpuC.map { Self.decimal($0, digits: 1) + " °C" } ?? "—"
-    kpis[2].detail.stringValue = "В выбранный момент"
+    kpis[2].value.stringValue = point.cpuC.map {
+      L10n.format("live.value.celsius", Self.decimal($0, digits: 1))
+    } ?? L10n.text("live.value.unavailable")
+    kpis[2].detail.stringValue = L10n.text("live.kpi.selectedTime")
     kpis[3].value.stringValue = String(point.processes.count)
-    kpis[3].detail.stringValue = "Снимок CPU/RAM"
+    kpis[3].detail.stringValue = L10n.text("live.kpi.processSnapshot")
   }
 
   private static func decimal(_ value: Double, digits: Int) -> String {
     let normalized = value == 0 ? 0 : value
-    return String(format: "%.*f", digits, normalized).replacingOccurrences(of: ".", with: ",")
+    return String(format: "%.*f", locale: L10n.locale, digits, normalized)
   }
 
   private static func power(_ value: Double?) -> String {
-    value.map { decimal($0, digits: 2) + " Вт" } ?? "—"
+    value.map { L10n.format("live.value.watts", decimal($0, digits: 2)) }
+      ?? L10n.text("live.value.unavailable")
   }
 
   private static func clock(_ milliseconds: Int64) -> String {
     let seconds = (milliseconds / 1_000) + 3 * 60 * 60
     let day = ((seconds % 86_400) + 86_400) % 86_400
-    return String(
-      format: "%02lld:%02lld:%02lld МСК", day / 3_600, day / 60 % 60, day % 60)
+    return L10n.format(
+      "live.time.moscow", day / 3_600, day / 60 % 60, day % 60)
   }
 
   private func showEmptyState() {
@@ -471,7 +478,7 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
     processPlaceholder.textColor = .labelColor
     processPlaceholder.translatesAutoresizingMaskIntoConstraints = false
     processPanel.addSubview(processPlaceholder)
-    let processDetail = NSTextField(labelWithString: "TOP-30 · CPU и резидентная память")
+    let processDetail = NSTextField(labelWithString: L10n.text("live.processes.detail"))
     processDetail.font = .systemFont(ofSize: 11)
     processDetail.textColor = EDLivePalette.muted
     processDetail.translatesAutoresizingMaskIntoConstraints = false
@@ -488,8 +495,10 @@ final class EDLive: NSView, NSTableViewDataSource, NSTableViewDelegate {
     processTable.allowsColumnResizing = false
     processTable.columnAutoresizingStyle = .noColumnAutoresizing
     for (identifier, title, width) in [
-      ("name", "Процесс", 74.0), ("cpu", "CPU, %", 76.0),
-      ("ram", "RAM, МиБ", 96.0), ("pid", "PID", 40.0),
+      ("name", L10n.text("live.process.column.name"), 74.0),
+      ("cpu", L10n.text("live.process.column.cpu"), 76.0),
+      ("ram", L10n.text("live.process.column.ram"), 96.0),
+      ("pid", L10n.text("live.process.column.pid"), 40.0),
     ] {
       let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
       column.title = title
