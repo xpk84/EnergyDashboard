@@ -6,6 +6,23 @@
 
 **What was running when your MacBook started drawing more power?** Pick a point in the last 24 hours to inspect power, temperature, and the busiest processes at that moment. CPU and resident memory indicate activity; they do not represent watts per process.
 
+![Energy Balance → Now: power and temperature charts alongside processes ranked by CPU usage](docs/screenshots/en-energy-balance.png)
+
+<details>
+<summary>View Discharge and Charge screenshots</summary>
+
+### Discharge
+
+![Discharge: battery level, power draw, temperature, and recorded sessions](docs/screenshots/en-discharge.png)
+
+### Charge
+
+![Charge: battery level, charging power, temperature, and charging speed by percentage range](docs/screenshots/en-charge.png)
+
+</details>
+
+_All screenshots use simulated data._
+
 Energy Dashboard compares discharge and charge sessions, explores the last 24 hours of live telemetry, and reads the local CSV archive. Two-finger scrolling pans a chart, pinch gestures change its scale, and selecting CPU or RAM ranks the top 30 processes at the chosen moment. Available sensor readings depend on the Mac model.
 
 ## Languages
